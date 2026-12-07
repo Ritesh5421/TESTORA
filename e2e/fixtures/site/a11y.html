@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Accessibility fixture page." />
+    <title>A11y fixture</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header>
+      <nav><a href="/">Home</a></nav>
+    </header>
+    <main>
+      <h1>Accessibility violations</h1>
+      <img src="/assets/logo.svg" width="80" height="40" />
+      <p class="low-contrast">This text has intentionally poor contrast.</p>
+      <form>
+        <input type="text" placeholder="Unlabeled input" />
+        <button type="button">Submit</button>
+      </form>
+      <a href="/about.html"></a>
+      <div id="duplicate">First duplicate</div>
+      <div id="duplicate">Second duplicate</div>
+    </main>
+  </body>
+</html>

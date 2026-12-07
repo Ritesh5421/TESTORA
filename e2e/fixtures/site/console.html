@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="description" content="Console fixture page." />
+    <title>Console fixture</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <header>
+      <nav><a href="/">Home</a></nav>
+    </header>
+    <main>
+      <h1>Console issues</h1>
+      <p>This page logs an error and throws an uncaught exception.</p>
+      <script>
+        console.error('Fixture console error');
+        setTimeout(function () {
+          throw new Error('Fixture uncaught exception');
+        }, 50);
+      </script>
+    </main>
+  </body>
+</html>

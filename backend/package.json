@@ -1,0 +1,49 @@
+{
+  "name": "@wta/backend",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Express API, persistence, orchestration, realtime gateway, reports and MCP server.",
+  "main": "./dist/server.js",
+  "scripts": {
+    "dev": "tsx watch src/server.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/server.js",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json",
+    "test": "vitest run --passWithNoTests",
+    "test:integration": "dotenv -e ../.env.test -- vitest run --config vitest.integration.config.ts",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "dotenv -e ../.env -- prisma migrate dev",
+    "prisma:migrate:test": "dotenv -e ../.env.test -- prisma migrate deploy",
+    "prisma:studio": "dotenv -e ../.env -- prisma studio",
+    "mcp": "dotenv -e ../.env -- tsx src/mcp/server.ts",
+    "mcp:start": "dotenv -e ../.env -- node dist/mcp/server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "1.32.2",
+    "@prisma/client": "6.19.3",
+    "@wta/contracts": "*",
+    "@wta/engine": "*",
+    "cors": "2.8.6",
+    "dotenv": "18.0.10",
+    "express": "5.3.0",
+    "helmet": "8.3.0",
+    "pino": "10.4.0",
+    "pino-http": "11.0.0",
+    "socket.io": "4.8.4",
+    "zod": "4.6.7"
+  },
+  "devDependencies": {
+    "@types/cors": "2.8.19",
+    "@types/express": "5.0.6",
+    "@types/supertest": "6.0.3",
+    "dotenv-cli": "11.1.0",
+    "pino-pretty": "13.2.0",
+    "prisma": "6.19.3",
+    "socket.io-client": "4.8.4",
+    "supertest": "7.3.2",
+    "tsx": "4.23.15",
+    "typescript": "5.9.3",
+    "vitest": "5.1.2"
+  }
+}

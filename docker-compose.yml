@@ -1,0 +1,22 @@
+services:
+  db:
+    image: postgres:17-alpine
+    container_name: wta-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: wta
+      POSTGRES_PASSWORD: wta_dev_password
+      POSTGRES_DB: wta
+    ports:
+      - '5432:5432'
+    volumes:
+      - wta_pgdata:/var/lib/postgresql/data
+      - ./docker/initdb:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U wta -d wta']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  wta_pgdata:

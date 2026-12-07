@@ -1,0 +1,36 @@
+# Dependencies
+node_modules/
+
+# Build output
+dist/
+build/
+*.tsbuildinfo
+.vite/
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Runtime data
+storage/
+logs/
+*.log
+
+# Tests and coverage
+coverage/
+test-results/
+playwright-report/
+blob-report/
+.playwright/
+
+# Prisma local artifacts
+backend/prisma/dev.db
+backend/prisma/*.db
+
+# Editor / OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json
