@@ -25,7 +25,7 @@ runScan(request: ScanRequest, hooks: EngineHooks): Promise<ScanSummary>
 
 `runScan` must:
 
-- call `onEvent` for run progress/discovery/log events
+- await `onEvent` for every run progress/discovery/log event, in order, before emitting the next event
 - await `onArtifact` before referencing an artifact ID in page/issue evidence
 - await `onPage` for each completed page
 - await `onIssue` for each finding (one call per occurrence; the backend dedupes by fingerprint)

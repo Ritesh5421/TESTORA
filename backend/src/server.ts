@@ -1,29 +1,96 @@
-import cors from 'cors';
-import express from 'express';
-import helmet from 'helmet';
-import pino from 'pino';
+import { createServer } from 'node:http';
+import { PrismaClient } from '@prisma/client';
+import { Server as SocketServer } from 'socket.io';
+import { createApp } from './app.js';
+import { loadConfig } from './config.js';
+import { realEngine } from './engine.js';
+import { createLogger } from './logger.js';
+import { RunOrchestrator } from './orchestrator.js';
+import { SocketRealtimePublisher, attachSocketGateway } from './realtime.js';
+import { LocalArtifactStorage } from './storage.js';
 
-const logger = pino({ level: process.env.LOG_LEVEL ?? 'info' });
-const app = express();
-const startedAt = Date.now();
+async function main(): Promise<void> {
+  const config = loadConfig();
+  const logger = createLogger(config);
+  const prisma = new PrismaClient({ datasourceUrl: config.databaseUrl });
 
-app.use(helmet());
-app.use(cors({ origin: process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173' }));
-app.use(express.json({ limit: '1mb' }));
+  const storage = new LocalArtifactStorage(config.storageDir);
+  await storage.init();
 
-app.get('/api/v1/health', (_request, response) => {
-  response.status(200).json({
-    status: 'degraded',
-    version: '0.1.0',
-    uptimeSeconds: Math.floor((Date.now() - startedAt) / 1_000),
-    database: 'down',
-    worker: { enabled: false, activeRuns: 0, queuedRuns: 0 },
+  const httpServer = createServer();
+  const io = new SocketServer(httpServer, {
+    cors: { origin: config.frontendOrigin, credentials: false },
+    serveClient: false,
   });
-});
+  attachSocketGateway(io, prisma);
 
-const port = Number(process.env.PORT ?? 4_000);
-const host = process.env.HOST ?? '127.0.0.1';
+  const publisher = new SocketRealtimePublisher(io);
+  const orchestrator = new RunOrchestrator({
+    prisma,
+    engine: realEngine,
+    storage,
+    publisher,
+    logger,
+    config: {
+      enableWorker: config.enableWorker,
+      maxConcurrentRuns: config.maxConcurrentRuns,
+      allowPrivateTargets: config.allowPrivateTargets,
+    },
+  });
 
-app.listen(port, host, () => {
-  logger.info({ port, host }, 'Phase 0 API skeleton listening');
+  const app = createApp({
+    prisma,
+    engine: realEngine,
+    orchestrator,
+    storage,
+    publisher,
+    config,
+    logger,
+  });
+  httpServer.on('request', app);
+
+  await prisma.$connect();
+  await new Promise<void>((resolve) => {
+    httpServer.listen(config.port, config.host, resolve);
+  });
+  await orchestrator.start();
+
+  logger.info(
+    {
+      host: config.host,
+      port: config.port,
+      worker: config.enableWorker,
+      allowPrivateTargets: config.allowPrivateTargets,
+    },
+    'Website Testing Agent API listening',
+  );
+  if (config.allowPrivateTargets) {
+    logger.warn(
+      'ALLOW_PRIVATE_TARGETS is enabled. This is test-only and must never be used in production.',
+    );
+  }
+
+  let shuttingDown = false;
+  const shutdown = async (signal: string): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    logger.info({ signal }, 'Shutting down');
+    await orchestrator.stop();
+    await new Promise<void>((resolve) => {
+      io.close(() => resolve());
+    });
+    await prisma.$disconnect();
+  };
+
+  process.on('SIGINT', () => {
+    void shutdown('SIGINT').then(() => process.exit(0));
+  });
+  process.on('SIGTERM', () => {
+    void shutdown('SIGTERM').then(() => process.exit(0));
+  });
+}
+
+main().catch((error) => {
+  console.error('Backend failed to start', error);
+  process.exit(1);
 });

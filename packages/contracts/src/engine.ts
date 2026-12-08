@@ -162,7 +162,11 @@ export interface ScanRequest {
 }
 
 export interface EngineHooks {
-  onEvent(event: EngineEvent): void;
+  /**
+   * Hooks may be asynchronous. The engine awaits each event before emitting the
+   * next one so persistence layers never observe reordered or concurrent events.
+   */
+  onEvent(event: EngineEvent): void | Promise<void>;
   onArtifact(input: ArtifactInput): Promise<ArtifactRef>;
   onPage(page: PageResult): Promise<void>;
   onIssue(issue: IssueDraft): Promise<void>;

@@ -2,7 +2,7 @@
 
 A deterministic, autonomous website testing platform. Submit an authorized URL, let the crawler discover same-origin pages, run browser-based checks, inspect evidence-backed issues, and export a report.
 
-> **Project status:** Phase 0 (foundation and contracts). The full product is under active development. See [`DEVELOPMENT.md`](./DEVELOPMENT.md) for the authoritative status and completion ledger.
+> **Project status:** Phase 1 (walking skeleton) complete — G1 passed on the real stack. Phase 2 feature depth is in progress. See [`DEVELOPMENT.md`](./DEVELOPMENT.md) for the authoritative status and completion ledger.
 
 ## Why "autonomous" without an LLM?
 

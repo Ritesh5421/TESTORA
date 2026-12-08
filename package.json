@@ -20,6 +20,7 @@
     "typecheck": "npm run typecheck -w @wta/contracts && npm run typecheck -w @wta/engine && npm run typecheck -w @wta/backend && npm run typecheck -w @wta/frontend",
     "test": "npm run test -w @wta/contracts && npm run test -w @wta/engine && npm run test -w @wta/backend && npm run test -w @wta/frontend",
     "test:integration": "npm run test:integration -w @wta/backend",
+    "test:g1": "node e2e/g1-smoke.mjs",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check .",

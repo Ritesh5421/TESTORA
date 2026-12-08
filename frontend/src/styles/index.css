@@ -2,22 +2,104 @@
 
 @theme {
   --font-sans: 'Inter Variable', ui-sans-serif, system-ui, sans-serif;
-  --font-mono: 'JetBrains Mono Variable', ui-monospace, monospace;
+  --font-mono: 'JetBrains Mono Variable', ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #070b0f;
+  --color-surface: #0b1117;
+  --color-raised: #0f161e;
+  --color-overlay: #131c25;
+  --color-line: #1b2632;
+  --color-line-strong: #273542;
+  --color-ink: #e7edf2;
+  --color-muted: #9aa8b5;
+  --color-faint: #6d7d8c;
+  --color-accent: #10b981;
+  --color-accent-bright: #34d399;
+  --color-danger: #f87171;
+  --color-warning: #fbbf24;
+  --color-info: #38bdf8;
+
+  --radius-card: 0.875rem;
 }
 
-html {
-  color-scheme: dark;
-  background: #080c11;
+@layer base {
+  html {
+    color-scheme: dark;
+    background-color: var(--color-canvas);
+    scrollbar-gutter: stable;
+  }
+
+  body {
+    margin: 0;
+    min-width: 320px;
+    min-height: 100vh;
+    background-color: var(--color-canvas);
+    background-image: radial-gradient(70% 42% at 50% 0%, rgb(16 185 129 / 0.055), transparent 72%);
+    background-repeat: no-repeat;
+    color: var(--color-ink);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--color-line-strong) transparent;
+  }
+
+  ::selection {
+    background: rgb(16 185 129 / 0.28);
+    color: #f4fbf8;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-accent-bright);
+    outline-offset: 2px;
+  }
+
+  button:not(:disabled),
+  [role='button']:not([aria-disabled='true']) {
+    cursor: pointer;
+  }
+
+  button:disabled {
+    cursor: not-allowed;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--color-faint);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+      animation-duration: 0.01ms !important;
+      animation-iteration-count: 1 !important;
+      transition-duration: 0.01ms !important;
+      scroll-behavior: auto !important;
+    }
+  }
 }
 
-body {
-  margin: 0;
-  min-width: 320px;
-  min-height: 100vh;
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-}
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
 
-::selection {
-  background: rgb(16 185 129 / 0.3);
+  .fade-in {
+    animation: wta-fade-in 220ms ease-out both;
+  }
+
+  @keyframes wta-fade-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
 }

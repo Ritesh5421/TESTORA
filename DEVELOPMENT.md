@@ -26,18 +26,18 @@ Authoritative project dashboard. A feature is complete only when **implemented, 
 
 ## Current status
 
-| Area               | Status                                      |
-| ------------------ | ------------------------------------------- |
-| Agent definitions  | Done                                        |
-| Phase 0 foundation | Complete — G0 passed                        |
-| Shared contracts   | Done (v1 frozen for Phase 1)                |
-| Database           | Container healthy; schema pending Phase 1   |
-| Engine             | Phase 0 skeleton only                       |
-| Backend            | Phase 0 skeleton only                       |
-| Frontend           | Phase 0 skeleton only                       |
-| Integration        | Not started                                 |
-| E2E                | Fixture site created; suite pending Phase 3 |
-| Docs               | Phase 0 docs in place                       |
+| Area               | Status                                                        |
+| ------------------ | ------------------------------------------------------------- |
+| Agent definitions  | Done                                                          |
+| Phase 0 foundation | Complete — G0 passed                                          |
+| Shared contracts   | Done (v1 frozen, including ordered event-hook semantics)      |
+| Database           | Migrations applied to `wta` and `wta_test`                    |
+| Engine             | Phase 1 complete — 43 tests and real-fixture smoke            |
+| Backend            | Phase 1 complete — 6 integration tests                        |
+| Frontend           | Phase 1 complete — 5 component/client tests, production build |
+| Integration        | Complete — G1 passed on the real stack                        |
+| E2E                | Fixture + G1 harness complete; full suite pending Phase 3     |
+| Docs               | Phase 0 docs plus Phase 1 status and verification log         |
 
 ## Phases and gates
 
@@ -55,23 +55,25 @@ Authoritative project dashboard. A feature is complete only when **implemented, 
 
 ### Phase 1 — Walking Skeleton
 
-| ID  | Owner      | Task                                                                                     | Depends on     | Status      |
-| --- | ---------- | ---------------------------------------------------------------------------------------- | -------------- | ----------- |
-| A1  | Automation | Browser manager, context factory, SSRF network guard, preflight                          | G0             | Not started |
-| A2  | Automation | URL normalization, robots.txt, BFS crawler, limits, redirects, dedupe                    | A1             | Not started |
-| A3  | Automation | DOM extractor, page classifier, same-origin frames, lazy-load scroll                     | A2             | Not started |
-| A4  | Automation | `runScan`, events, artifact sink, screenshots, core navigation/console/link/image checks | A1–A3          | Not started |
-| B1  | Backend    | Prisma schema, migration, client                                                         | G0             | Not started |
-| B2  | Backend    | Express bootstrap, config, logging, errors, health, middleware                           | G0             | Not started |
-| B3  | Backend    | Projects API, authorization gate, preflight                                              | B1, B2         | Not started |
-| B4  | Backend    | Runs API, queue, state machine, engine adapter, cancellation                             | B1–B3, A4      | Not started |
-| B5  | Backend    | Socket.IO gateway, rooms, event mapping                                                  | B2, B4         | Not started |
-| F1  | Frontend   | App shell, dark emerald design system, routing, responsive layout                        | G0             | Not started |
-| F2  | Frontend   | Typed API/socket/query clients, error handling                                           | G0             | Not started |
-| F3  | Frontend   | Dashboard, projects list/create, preflight + authorization UX                            | F1, F2, B3     | Not started |
-| F4  | Frontend   | Run launcher and live run screen                                                         | F1, F2, B4, B5 | Not started |
+| ID  | Owner      | Task                                                                                     | Depends on     | Status |
+| --- | ---------- | ---------------------------------------------------------------------------------------- | -------------- | ------ |
+| A1  | Automation | Browser manager, context factory, SSRF network guard, preflight                          | G0             | Done   |
+| A2  | Automation | URL normalization, robots.txt, BFS crawler, limits, redirects, dedupe                    | A1             | Done   |
+| A3  | Automation | DOM extractor, page classifier, same-origin frames, lazy-load scroll                     | A2             | Done   |
+| A4  | Automation | `runScan`, events, artifact sink, screenshots, core navigation/console/link/image checks | A1–A3          | Done   |
+| B1  | Backend    | Prisma schema, migration, client                                                         | G0             | Done   |
+| B2  | Backend    | Express bootstrap, config, logging, errors, health, middleware                           | G0             | Done   |
+| B3  | Backend    | Projects API, authorization gate, preflight                                              | B1, B2         | Done   |
+| B4  | Backend    | Runs API, queue, state machine, engine adapter, cancellation                             | B1–B3, A4      | Done   |
+| B5  | Backend    | Socket.IO gateway, rooms, event mapping                                                  | B2, B4         | Done   |
+| F1  | Frontend   | App shell, dark emerald design system, routing, responsive layout                        | G0             | Done   |
+| F2  | Frontend   | Typed API/socket/query clients, error handling                                           | G0             | Done   |
+| F3  | Frontend   | Dashboard, projects list/create, preflight + authorization UX                            | F1, F2, B3     | Done   |
+| F4  | Frontend   | Run launcher and live run screen                                                         | F1, F2, B4, B5 | Done   |
 
 **Gate G1:** local fixture URL → ≥3 pages crawled → real pages/issues in PostgreSQL → live Socket.IO progress in the dashboard → screenshot evidence visible. No mocks.
+
+**G1 status: passed 2026-12-08.** Real stack evidence: 6/6 pages, 6 persisted issues, 21,331-byte screenshot, 32 ordered socket events, live UI activity feed, and screenshot/evidence modals verified in the browser.
 
 ### Phase 2 — Feature Depth
 
@@ -137,32 +139,40 @@ Rules in force:
 | Monorepo skeleton    | Yes         | N/A        | Builds/typecheck pass | Phase 0 verification log                    | Complete    |
 | PostgreSQL container | Yes         | N/A        | Healthy               | `docker compose ps`                         | Complete    |
 | Playwright Chromium  | Yes         | N/A        | Browser download      | `npx playwright install chromium`           | Complete    |
-| Engine core          | No          | No         | No                    | —                                           | Not started |
-| Crawling             | No          | No         | No                    | —                                           | Not started |
-| Backend API/DB       | No          | No         | No                    | —                                           | Not started |
-| Live progress        | No          | No         | No                    | —                                           | Not started |
-| Checks / rules       | No          | No         | No                    | —                                           | Not started |
+| Engine core          | Yes         | Yes        | 43 tests; fixture     | `npm run test -w @wta/engine`; G1           | Complete    |
+| Crawling             | Yes         | Yes        | BFS/limits/robots     | Engine tests + 8-page real-fixture smoke    | Complete    |
+| Backend API/DB       | Yes         | Yes        | 6 integration tests   | `npm run test:integration -w @wta/backend`  | Complete    |
+| Live progress        | Yes         | Yes        | G1 + browser QA       | 32 ordered socket events; 30-event UI feed  | Complete    |
+| Checks / rules       | Partial     | Yes        | Phase 1 checks        | Navigation, links, images, console          | In progress |
 | Reports              | No          | No         | No                    | —                                           | Not started |
 | MCP                  | No          | No         | No                    | —                                           | Not started |
-| Dashboard            | No          | No         | No                    | —                                           | Not started |
-| E2E                  | No          | No         | No                    | —                                           | Not started |
+| Dashboard            | Yes         | Yes        | 5 tests + browser QA  | Overview/project/run screens verified       | In progress |
+| E2E                  | Partial     | Yes        | G1 smoke passes       | `npm run test:g1`                           | In progress |
 
 ## Verification log
 
-| Date       | Check                                                | Result                                                |
-| ---------- | ---------------------------------------------------- | ----------------------------------------------------- |
-| 2026-12-07 | `npm install`                                        | 554 packages installed                                |
-| 2026-12-07 | `npm run build -w @wta/contracts`                    | Pass                                                  |
-| 2026-12-07 | `npm run test -w @wta/contracts`                     | 3 files / 10 tests passed                             |
-| 2026-12-07 | Engine/backend/frontend skeleton builds & typechecks | Pass                                                  |
-| 2026-12-07 | `npm run lint`                                       | Pass                                                  |
-| 2026-12-07 | Boundary and no-LLM scripts                          | Pass                                                  |
-| 2026-12-07 | `docker compose up -d db`                            | PostgreSQL 17 healthy on 5432                         |
-| 2026-12-07 | Playwright Chromium 159 download                     | Installed                                             |
-| 2026-12-07 | Chromium launch and page smoke test                  | Pass                                                  |
-| 2026-12-07 | Fixture site HTTP smoke test                         | 200, expected content                                 |
-| 2026-12-07 | Backend skeleton health endpoint                     | Responds (DB down in skeleton)                        |
-| 2026-12-07 | Dev and test databases                               | `wta`, `wta_test` present                             |
-| 2026-12-07 | `npm run verify`                                     | Pass — 10 tests, all builds, boundary + no-LLM checks |
+| Date       | Check                                                | Result                                                                                                                              |
+| ---------- | ---------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| 2026-12-07 | `npm install`                                        | 554 packages installed                                                                                                              |
+| 2026-12-07 | `npm run build -w @wta/contracts`                    | Pass                                                                                                                                |
+| 2026-12-07 | `npm run test -w @wta/contracts`                     | 3 files / 10 tests passed                                                                                                           |
+| 2026-12-07 | Engine/backend/frontend skeleton builds & typechecks | Pass                                                                                                                                |
+| 2026-12-07 | `npm run lint`                                       | Pass                                                                                                                                |
+| 2026-12-07 | Boundary and no-LLM scripts                          | Pass                                                                                                                                |
+| 2026-12-07 | `docker compose up -d db`                            | PostgreSQL 17 healthy on 5432                                                                                                       |
+| 2026-12-07 | Playwright Chromium 159 download                     | Installed                                                                                                                           |
+| 2026-12-07 | Chromium launch and page smoke test                  | Pass                                                                                                                                |
+| 2026-12-07 | Fixture site HTTP smoke test                         | 200, expected content                                                                                                               |
+| 2026-12-07 | Backend skeleton health endpoint                     | Responds (DB down in skeleton)                                                                                                      |
+| 2026-12-07 | Dev and test databases                               | `wta`, `wta_test` present                                                                                                           |
+| 2026-12-07 | `npm run verify`                                     | Pass — 10 tests, all builds, boundary + no-LLM checks                                                                               |
+| 2026-12-08 | `npm run test -w @wta/engine`                        | 43 tests passed (unit + fixture scan)                                                                                               |
+| 2026-12-08 | `npm run test:integration -w @wta/backend`           | 6 tests passed on `wta_test` with injected fake engine                                                                              |
+| 2026-12-08 | `npm run test -w @wta/frontend`                      | 5 component/client tests passed                                                                                                     |
+| 2026-12-08 | Real engine fixture smoke                            | 8 pages, 6 issues, 2 screenshots per page                                                                                           |
+| 2026-12-08 | G1 real-stack acceptance (`npm run test:g1`)         | Pass — 6/6 pages, 6 issues, 21,331-byte screenshot, 32 ordered socket events                                                        |
+| 2026-12-08 | Browser UI acceptance                                | Preflight/create/run flows pass; live activity feed received 30 socket events; screenshot and finding modals render; no backend 4xx |
 
 **G0 status: passed.** Phase 1 can start.
+
+**G1 status: passed 2026-12-08.** Phase 1 is complete; Phase 2 feature depth is next. The G1 harness is reproducible with `npm run test:g1` against a running fixture, API and worker.

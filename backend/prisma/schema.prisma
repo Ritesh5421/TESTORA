@@ -1,0 +1,290 @@
+// Website Testing Agent persistence schema.
+// DTOs and response shapes are defined by @wta/contracts; this schema stores
+// only data required to produce those DTOs and to survive process restarts.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum RunStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+  FAILED
+  CANCELLED
+}
+
+enum RunPhase {
+  PREFLIGHT
+  DISCOVERY
+  TESTING
+  REPORTING
+  DONE
+}
+
+enum PageStatus {
+  PENDING
+  CRAWLED
+  FAILED
+  BLOCKED
+  SKIPPED
+}
+
+enum PageClassification {
+  homepage
+  landing
+  article
+  product
+  listing
+  contact
+  about
+  auth
+  checkout
+  dashboard
+  search
+  legal
+  error
+  form
+  other
+}
+
+enum Severity {
+  CRITICAL
+  HIGH
+  MEDIUM
+  LOW
+  INFO
+}
+
+enum IssueCategory {
+  LINKS
+  IMAGES
+  RUNTIME
+  ACCESSIBILITY
+  FORMS
+  LAYOUT
+  SEO
+  SECURITY
+  PERFORMANCE
+  CONTENT
+  CRAWL
+}
+
+enum IssueStatus {
+  OPEN
+  IGNORED
+  FIXED
+}
+
+enum ArtifactKind {
+  PAGE_SCREENSHOT
+  ISSUE_SCREENSHOT
+  DOM_SNAPSHOT
+  REPORT_HTML
+  REPORT_JSON
+  REPORT_CSV
+}
+
+enum ReportFormat {
+  html
+  json
+  csv
+}
+
+/// Single local workspace in v1. No multi-tenant login exists.
+model Workspace {
+  id        String    @id @default(cuid())
+  name      String
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  projects  Project[]
+}
+
+model Project {
+  id                       String    @id @default(cuid())
+  workspaceId              String
+  name                     String
+  baseUrl                  String
+  /// Full CrawlConfig snapshot.
+  config                   Json
+  authorizationConfirmedAt DateTime
+  authorizationNote        String?
+  archivedAt               DateTime?
+  createdAt                DateTime  @default(now())
+  updatedAt                DateTime  @updatedAt
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Restrict)
+  runs      TestRun[]
+
+  @@index([workspaceId, archivedAt])
+  @@index([name])
+  @@index([createdAt])
+}
+
+model TestRun {
+  id               String    @id @default(cuid())
+  projectId        String
+  status           RunStatus @default(QUEUED)
+  phase            RunPhase  @default(PREFLIGHT)
+  progress         Int       @default(0)
+  startUrl         String
+  /// Full CrawlConfig snapshot used for this run.
+  config           Json
+  pagesDiscovered  Int       @default(0)
+  pagesCrawled     Int       @default(0)
+  pagesFailed      Int       @default(0)
+  issuesTotal      Int       @default(0)
+  severityCritical Int       @default(0)
+  severityHigh     Int       @default(0)
+  severityMedium   Int       @default(0)
+  severityLow      Int       @default(0)
+  severityInfo     Int       @default(0)
+  score            Float?
+  error            String?
+  startedAt        DateTime?
+  finishedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  project   Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  pages     Page[]
+  issues    Issue[]
+  artifacts Artifact[]
+  reports   Report[]
+
+  @@index([projectId, createdAt])
+  @@index([status])
+  @@index([createdAt])
+}
+
+model Page {
+  id                       String             @id @default(cuid())
+  runId                    String
+  url                      String
+  finalUrl                 String?
+  depth                    Int                @default(0)
+  httpStatus               Int?
+  title                    String?
+  classification           PageClassification @default(other)
+  classificationConfidence Float?
+  status                   PageStatus         @default(PENDING)
+  loadMs                   Int?
+  wordCount                Int?
+  domNodes                 Int?
+  /// Persisted CheckSummary[] from the engine.
+  checkSummary             Json               @default("[]")
+  /// Persisted [{ viewport, artifactId }] mapping.
+  screenshots              Json               @default("[]")
+  domArtifactId            String?
+  blockedReason            String?
+  error                    String?
+  issueCount               Int                @default(0)
+  createdAt                DateTime           @default(now())
+  updatedAt                DateTime           @updatedAt
+
+  run         TestRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  issues      Issue[]
+  occurrences IssueOccurrence[]
+  artifacts   Artifact[]
+
+  @@unique([runId, url])
+  @@index([runId, status])
+  @@index([runId, classification])
+  @@index([runId, createdAt])
+}
+
+model Issue {
+  id          String        @id @default(cuid())
+  runId       String
+  fingerprint String
+  ruleId      String
+  category    IssueCategory
+  severity    Severity
+  title       String
+  description String
+  remediation String
+  selector    String?
+  status      IssueStatus   @default(OPEN)
+  /// Primary IssueEvidence; occurrences carry their own page/selector context.
+  evidence    Json
+  pageId      String?
+  pageUrl     String?
+  occurrences Int           @default(1)
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+
+  run            TestRun           @relation(fields: [runId], references: [id], onDelete: Cascade)
+  page           Page?             @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  occurrenceRows IssueOccurrence[]
+
+  @@unique([runId, fingerprint])
+  @@index([runId, severity])
+  @@index([runId, category])
+  @@index([runId, status])
+  @@index([runId, createdAt])
+}
+
+model IssueOccurrence {
+  id        String   @id @default(cuid())
+  issueId   String
+  pageId    String
+  selector  String?
+  /// Hashed page + selector key so long selectors cannot exceed index limits.
+  dedupeKey String
+  count     Int      @default(1)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  issue Issue @relation(fields: [issueId], references: [id], onDelete: Cascade)
+  page  Page  @relation(fields: [pageId], references: [id], onDelete: Cascade)
+
+  @@unique([issueId, dedupeKey])
+  @@index([issueId])
+  @@index([pageId])
+}
+
+model Artifact {
+  id           String       @id @default(cuid())
+  runId        String
+  pageId       String?
+  kind         ArtifactKind
+  /// Safe path relative to STORAGE_DIR. Never derived from a user-supplied path.
+  relativePath String
+  mimeType     String
+  bytes        Int
+  width        Int?
+  height       Int?
+  viewport     String?
+  sha256       String?
+  createdAt    DateTime     @default(now())
+
+  run     TestRun  @relation(fields: [runId], references: [id], onDelete: Cascade)
+  page    Page?    @relation(fields: [pageId], references: [id], onDelete: SetNull)
+  reports Report[]
+
+  @@index([runId, kind])
+  @@index([runId, createdAt])
+  @@index([pageId])
+}
+
+/// Reserved for Phase 2 report generation; the table exists now so run
+/// persistence and cleanup relationships are stable.
+model Report {
+  id          String       @id @default(cuid())
+  runId       String
+  format      ReportFormat
+  artifactId  String?
+  generatedAt DateTime     @default(now())
+  createdAt   DateTime     @default(now())
+
+  run      TestRun   @relation(fields: [runId], references: [id], onDelete: Cascade)
+  artifact Artifact? @relation(fields: [artifactId], references: [id], onDelete: SetNull)
+
+  @@unique([runId, format])
+  @@index([runId, generatedAt])
+}
