@@ -1,4 +1,4 @@
-# Development Plan & Status
+# Testora — Development Plan & Status
 
 Authoritative project dashboard. A feature is complete only when **implemented, integrated and tested**; the ledger below records the evidence.
 

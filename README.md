@@ -1,6 +1,6 @@
-# Website Testing Agent
+# Testora
 
-A deterministic, autonomous website testing platform. Submit an authorized URL, let the crawler discover same-origin pages, run browser-based checks, inspect evidence-backed issues, and export a report.
+Testora is a deterministic, autonomous website testing platform. Submit an authorized URL, let the crawler discover same-origin pages, run browser-based checks, inspect evidence-backed issues, and export a report.
 
 > **Project status:** Phase 2 (feature depth) complete — G2 passed on 2026-12-25. Phase 3 (integration, QA and release) is next. See [`DEVELOPMENT.md`](./DEVELOPMENT.md) for the authoritative status and completion ledger.
 
@@ -84,7 +84,7 @@ The MCP server is a stdio adapter over the backend HTTP API. Start the API first
 ```json
 {
   "mcpServers": {
-    "website-testing-agent": {
+    "testora": {
       "command": "npm",
       "args": ["run", "mcp", "-w", "@wta/backend"],
       "env": { "WTA_API_URL": "http://127.0.0.1:4000/api/v1" }

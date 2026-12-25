@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Deterministic Playwright crawling and website testing engine.",
+  "description": "Deterministic Playwright crawling and website testing engine for Testora.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

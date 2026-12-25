@@ -76,7 +76,7 @@ export default function Layout() {
               <ShieldCheck className="size-4.5" />
             </div>
             <div className="leading-tight">
-              <p className="text-[13px] font-semibold tracking-tight text-ink">Website Agent</p>
+              <p className="text-[13px] font-semibold tracking-tight text-ink">Testora</p>
               <p className="font-mono text-[9px] uppercase tracking-[0.2em] text-faint">
                 deterministic QA
               </p>

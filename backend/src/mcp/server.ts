@@ -55,7 +55,7 @@ async function invoke<T extends Record<string, unknown>>(
 
 /** Registers all v1 MCP tools over the HTTP API. Exported for tests. */
 export function createMcpServer(client: BackendApiClient): McpServer {
-  const server = new McpServer({ name: 'website-testing-agent', version: '0.1.0' });
+  const server = new McpServer({ name: 'testora', version: '0.1.0' });
 
   server.registerTool(
     'list_projects',

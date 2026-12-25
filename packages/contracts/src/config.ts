@@ -29,7 +29,8 @@ export const HARD_LIMITS = {
   maxViewports: 3,
 } as const;
 
-export const DEFAULT_USER_AGENT = 'WTABot/1.0 (deterministic authorized website testing; no-llm)';
+export const DEFAULT_USER_AGENT =
+  'TestoraBot/1.0 (deterministic authorized website testing; no-llm)';
 
 export const viewportSchema = z
   .object({

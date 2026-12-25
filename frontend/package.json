@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "React dashboard for the autonomous website testing agent.",
+  "description": "React dashboard for Testora, the autonomous website testing platform.",
   "scripts": {
     "dev": "vite",
     "build": "vite build",

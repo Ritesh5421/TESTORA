@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Shared interfaces, runtime schemas and the deterministic rule catalog for the website testing agent.",
+  "description": "Shared interfaces, runtime schemas and the deterministic rule catalog for Testora.",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "exports": {

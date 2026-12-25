@@ -1,9 +1,9 @@
 {
-  "name": "website-testing-agent",
+  "name": "testora",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Autonomous, deterministic website testing platform with a React dashboard, Express API, Playwright engine and MCP integration.",
+  "description": "Testora — autonomous, deterministic website testing platform with a React dashboard, Express API, Playwright engine and MCP integration.",
   "workspaces": [
     "packages/contracts",
     "packages/engine",

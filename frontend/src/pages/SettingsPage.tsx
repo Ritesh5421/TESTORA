@@ -21,7 +21,7 @@ const TOOL_DESCRIPTIONS: Record<(typeof MCP_TOOL_NAMES)[number], string> = {
 
 const MCP_CONFIG = `{
   "mcpServers": {
-    "website-testing-agent": {
+    "testora": {
       "command": "node",
       "args": ["backend/dist/mcp/server.js"],
       "env": {

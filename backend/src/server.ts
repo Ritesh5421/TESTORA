@@ -62,7 +62,7 @@ async function main(): Promise<void> {
       worker: config.enableWorker,
       allowPrivateTargets: config.allowPrivateTargets,
     },
-    'Website Testing Agent API listening',
+    'Testora API listening',
   );
   if (config.allowPrivateTargets) {
     logger.warn(

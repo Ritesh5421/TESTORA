@@ -275,7 +275,7 @@ export function renderReportHtml(document: ReportDocument): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(document.run.projectName)} — Website test report</title>
+<title>${escapeHtml(document.run.projectName)} — Testora report</title>
 <style>
   :root { color-scheme: light; --border: #d9dee7; --muted: #5b6575; --ink: #172033; --bg: #f5f7fb; }
   * { box-sizing: border-box; }
@@ -348,7 +348,7 @@ export function renderReportHtml(document: ReportDocument): string {
   <ul>${document.limitations.map((limitation) => `<li>${escapeHtml(limitation)}</li>`).join('')}</ul>
 
   <footer>
-    Report schema ${escapeHtml(document.meta.schemaVersion)} · scoring ${escapeHtml(document.meta.scoringVersion)} · rule catalog ${escapeHtml(document.meta.ruleCatalogVersion)}.
+    Testora · Report schema ${escapeHtml(document.meta.schemaVersion)} · scoring ${escapeHtml(document.meta.scoringVersion)} · rule catalog ${escapeHtml(document.meta.ruleCatalogVersion)}.
     The score is a transparent heuristic and is not a Lighthouse score.
   </footer>
 </main>

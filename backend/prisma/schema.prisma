@@ -1,4 +1,4 @@
-// Website Testing Agent persistence schema.
+// Testora persistence schema.
 // DTOs and response shapes are defined by @wta/contracts; this schema stores
 // only data required to produce those DTOs and to survive process restarts.
 

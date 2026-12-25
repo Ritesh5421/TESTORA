@@ -1,4 +1,4 @@
-# Autonomous Website Testing Agent
+# Testora — Autonomous Website Testing Agent
 
 ## Project Goal
 
