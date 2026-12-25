@@ -1,6 +1,6 @@
 import type { Response as PlaywrightResponse } from 'playwright';
 import type {
-  CheckSummary,
+  CheckId,
   CompletedPageStatus,
   CrawlConfig,
   EngineHooks,
@@ -11,16 +11,22 @@ import type {
   SeverityCounts,
 } from '@wta/contracts';
 import { EMPTY_SEVERITY_COUNTS } from '@wta/contracts';
-import { createBrowserSession, type BrowserSession } from './browser.js';
 import {
-  buildIssue,
-  captureScreenshots,
-  checkSummary,
-  navigationIssue,
-  withScreenshot,
-} from './checks.js';
+  buildCheckSummaries,
+  collectAccessibilityIssues,
+  collectAuditIssues,
+  collectImageIssues,
+  collectNavigationIssues,
+  collectResourceIssues,
+  duplicateTitleIssues,
+  type AuditContext,
+  type ResourceFailure,
+} from './audits.js';
+import { createBrowserSession, type BrowserSession } from './browser.js';
+import { buildIssue, captureScreenshots, withScreenshot } from './checks.js';
 import { classifyPage } from './classify.js';
 import { extractPage, scrollToLoadLazyContent, type ExtractedPage } from './extract.js';
+import { collectLayoutIssues } from './layout.js';
 import { preflightTarget } from './preflight.js';
 import { RobotsGate } from './robots.js';
 import { isPathAllowed, isSameSite, normalizeUrl, resolveHttpUrl } from './url.js';
@@ -43,8 +49,11 @@ interface RawPage {
   blockedReason: string | null;
   error: string | null;
   redirectChain: string[];
+  headers: Record<string, string>;
   consoleErrors: string[];
   pageErrors: string[];
+  resourceFailures: ResourceFailure[];
+  checkErrors: Partial<Record<CheckId, string>>;
   issues: IssueDraft[];
 }
 
@@ -94,65 +103,51 @@ function redirectChainOf(response: PlaywrightResponse | null): string[] {
 
 function shortSelector(value: string, max = 180): string {
   const cleaned = value.replace(/"/g, "'").replace(/\s+/g, ' ');
-  return cleaned.length > max ? `${cleaned.slice(0, max)}…` : cleaned;
+  return cleaned.length > max ? `${cleaned.slice(0, max)}...` : cleaned;
 }
 
-function pageIssues(page: RawPage, config: CrawlConfig): IssueDraft[] {
+function consoleIssues(page: RawPage, config: CrawlConfig): IssueDraft[] {
+  if (!config.checks.console) return [];
   const issues: IssueDraft[] = [];
-  if (config.checks.navigation) {
-    const nav = navigationIssue({
-      url: page.url,
-      httpStatus: page.httpStatus,
-      error: page.error,
-      redirectChain: page.redirectChain,
-      classification: page.classification,
-    });
-    if (nav) issues.push(nav);
+  const seen = new Set<string>();
+  for (const message of page.consoleErrors.slice(0, 20)) {
+    if (seen.has(message)) continue;
+    seen.add(message);
+    issues.push(
+      buildIssue('CONSOLE_ERROR', page.url, {
+        discriminator: message,
+        evidence: { metadata: { message: message.slice(0, 1_000) } },
+      }),
+    );
   }
-
-  if (page.extracted && config.checks.images) {
-    const seen = new Set<string>();
-    for (const image of page.extracted.images) {
-      if (seen.has(image.src)) continue;
-      seen.add(image.src);
-      if (!image.complete || image.naturalWidth === 0) {
-        issues.push(
-          buildIssue('IMAGE_BROKEN', page.url, {
-            selector: shortSelector(`img[src="${image.src}"]`),
-            discriminator: image.src,
-            evidence: {
-              snippet: shortSelector(`<img src="${image.src}" alt="${image.alt}">`, 500),
-              request: { url: image.src, method: 'GET', status: null },
-            },
-          }),
-        );
-      }
-    }
+  for (const message of page.pageErrors.slice(0, 20)) {
+    if (seen.has(message)) continue;
+    seen.add(message);
+    issues.push(
+      buildIssue('PAGE_EXCEPTION', page.url, {
+        discriminator: message,
+        evidence: { metadata: { message: message.slice(0, 1_000) } },
+      }),
+    );
   }
-
-  if (config.checks.console) {
-    const seen = new Set<string>();
-    for (const message of page.consoleErrors.slice(0, 20)) {
-      if (seen.has(message)) continue;
-      seen.add(message);
-      issues.push(
-        buildIssue('CONSOLE_ERROR', page.url, {
-          discriminator: message,
-          evidence: { metadata: { message: message.slice(0, 1_000) } },
-        }),
-      );
-    }
-    for (const message of page.pageErrors.slice(0, 20)) {
-      issues.push(
-        buildIssue('PAGE_EXCEPTION', page.url, {
-          discriminator: message,
-          evidence: { metadata: { message: message.slice(0, 1_000) } },
-        }),
-      );
-    }
-  }
-
   return issues;
+}
+
+function auditIssues(page: RawPage, config: CrawlConfig): IssueDraft[] {
+  if (!page.extracted) return [];
+  const context: AuditContext = {
+    pageUrl: page.url,
+    finalUrl: page.finalUrl,
+    httpStatus: page.httpStatus,
+    loadMs: page.loadMs,
+    title: page.title,
+    error: page.error,
+    redirectChain: page.redirectChain,
+    extracted: page.extracted,
+    headers: page.headers,
+    resourceFailures: page.resourceFailures,
+  };
+  return collectAuditIssues(context, config.checks);
 }
 
 function linkIssuesForPage(
@@ -164,92 +159,139 @@ function linkIssuesForPage(
   if (!config.checks.links || !page.extracted) return [];
   const issues: IssueDraft[] = [];
   const seen = new Set<string>();
+  const anchorsSeen = new Set<string>();
 
   for (const link of page.extracted.links) {
-    const resolved = resolveHttpUrl(link.href, page.finalUrl);
-    if (!resolved) continue;
-    let normalized: string;
-    try {
-      normalized = normalizeUrl(resolved, { ignoreQueryParams: config.ignoreQueryParams });
-    } catch {
-      continue;
+    const resolved = resolveHttpUrl(link.absoluteHref, page.finalUrl);
+    if (resolved) {
+      let normalized: string;
+      try {
+        normalized = normalizeUrl(resolved, { ignoreQueryParams: config.ignoreQueryParams });
+      } catch {
+        normalized = '';
+      }
+      if (normalized && isSameSite(normalized, startOrigin, config.allowSubdomains)) {
+        if (
+          isPathAllowed(normalized, config.includePatterns, config.excludePatterns) &&
+          !seen.has(normalized)
+        ) {
+          seen.add(normalized);
+          const target = lookup(normalized);
+          if (target && target.status !== 'BLOCKED') {
+            const label = link.text.length > 0 ? link.text.slice(0, 150) : normalized;
+
+            if (target.httpStatus !== null && target.httpStatus >= 400) {
+              issues.push(
+                buildIssue('LINK_BROKEN', page.url, {
+                  selector: shortSelector(`a[href="${normalized}"]`),
+                  discriminator: normalized,
+                  evidence: {
+                    snippet: shortSelector(label, 300),
+                    request: { url: normalized, method: 'GET', status: target.httpStatus },
+                    relatedUrls: [normalized],
+                  },
+                }),
+              );
+            } else if (target.status === 'FAILED') {
+              const ruleId = /timeout/i.test(target.error ?? '')
+                ? 'LINK_TIMEOUT'
+                : /redirect/i.test(target.error ?? '')
+                  ? 'LINK_REDIRECT_LOOP'
+                  : 'LINK_BROKEN';
+              issues.push(
+                buildIssue(ruleId, page.url, {
+                  selector: shortSelector(`a[href="${normalized}"]`),
+                  discriminator: normalized,
+                  evidence: {
+                    snippet: shortSelector(label, 300),
+                    request: { url: normalized, method: 'GET', status: null },
+                    relatedUrls: [normalized],
+                  },
+                }),
+              );
+            } else if (target.redirectChain.length > 2) {
+              issues.push(
+                buildIssue('LINK_REDIRECT_CHAIN', page.url, {
+                  selector: shortSelector(`a[href="${normalized}"]`),
+                  discriminator: normalized,
+                  evidence: {
+                    snippet: shortSelector(label, 300),
+                    relatedUrls: target.redirectChain.slice(0, 20),
+                  },
+                }),
+              );
+            }
+          }
+        }
+      }
     }
-    if (!isSameSite(normalized, startOrigin, config.allowSubdomains)) continue;
-    if (!isPathAllowed(normalized, config.includePatterns, config.excludePatterns)) continue;
-    if (seen.has(normalized)) continue;
-    seen.add(normalized);
 
-    const target = lookup(normalized);
-    if (!target || target.status === 'BLOCKED') continue;
-    const label = link.text.length > 0 ? link.text.slice(0, 150) : normalized;
-
-    if (target.httpStatus !== null && target.httpStatus >= 400) {
-      issues.push(
-        buildIssue('LINK_BROKEN', page.url, {
-          selector: shortSelector(`a[href="${normalized}"]`),
-          discriminator: normalized,
-          evidence: {
-            snippet: shortSelector(label, 300),
-            request: { url: normalized, method: 'GET', status: target.httpStatus },
-            relatedUrls: [normalized],
-          },
-        }),
-      );
-      continue;
-    }
-
-    if (target.status === 'FAILED') {
-      const ruleId = /timeout/i.test(target.error ?? '')
-        ? 'LINK_TIMEOUT'
-        : /redirect/i.test(target.error ?? '')
-          ? 'LINK_REDIRECT_LOOP'
-          : 'LINK_BROKEN';
-      issues.push(
-        buildIssue(ruleId, page.url, {
-          selector: shortSelector(`a[href="${normalized}"]`),
-          discriminator: normalized,
-          evidence: {
-            snippet: shortSelector(label, 300),
-            request: { url: normalized, method: 'GET', status: null },
-            relatedUrls: [normalized],
-          },
-        }),
-      );
-      continue;
-    }
-
-    if (target.redirectChain.length > 2) {
-      issues.push(
-        buildIssue('LINK_REDIRECT_CHAIN', page.url, {
-          selector: shortSelector(`a[href="${normalized}"]`),
-          discriminator: normalized,
-          evidence: {
-            snippet: shortSelector(label, 300),
-            relatedUrls: target.redirectChain.slice(0, 20),
-          },
-        }),
-      );
+    const anchor = anchorIssueForLink(page, link, lookup, config);
+    if (anchor) {
+      const key = anchor.fingerprint;
+      if (!anchorsSeen.has(key)) {
+        anchorsSeen.add(key);
+        issues.push(anchor);
+      }
     }
   }
 
   return issues;
 }
 
+function anchorIssueForLink(
+  page: RawPage,
+  link: ExtractedPage['links'][number],
+  lookup: (url: string) => RawPage | undefined,
+  config: CrawlConfig,
+): IssueDraft | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(link.absoluteHref);
+  } catch {
+    return null;
+  }
+  if (!parsed.hash || parsed.hash.length < 2) return null;
+  if (!isSameSite(parsed.toString(), page.finalUrl, config.allowSubdomains)) return null;
+
+  let id: string;
+  try {
+    id = decodeURIComponent(parsed.hash.slice(1));
+  } catch {
+    return null;
+  }
+  if (id.length === 0 || id.toLowerCase() === 'top') return null;
+
+  parsed.hash = '';
+  let targetUrl: string;
+  try {
+    targetUrl = normalizeUrl(parsed.toString(), { ignoreQueryParams: config.ignoreQueryParams });
+  } catch {
+    return null;
+  }
+
+  let target: RawPage | undefined;
+  try {
+    const selfUrl = normalizeUrl(page.url, { ignoreQueryParams: config.ignoreQueryParams });
+    target = targetUrl === selfUrl ? page : lookup(targetUrl);
+  } catch {
+    return null;
+  }
+  if (!target?.extracted || target.status !== 'CRAWLED') return null;
+  if (target.extracted.ids.includes(id)) return null;
+
+  return buildIssue('LINK_BROKEN_ANCHOR', page.url, {
+    selector: shortSelector(`a[href="${link.href}"]`),
+    discriminator: `${targetUrl}#${id}`,
+    evidence: {
+      snippet: shortSelector(link.text.length > 0 ? link.text : link.href, 300),
+      relatedUrls: [targetUrl],
+      metadata: { fragment: id },
+    },
+  });
+}
+
 function buildPageResult(page: RawPage, config: CrawlConfig): PageResult {
-  const navFindings = page.error || (page.httpStatus !== null && page.httpStatus >= 400) ? 1 : 0;
-  const imageFindings = page.issues.filter((issue) => issue.ruleId === 'IMAGE_BROKEN').length;
-  const consoleFindings = page.issues.filter(
-    (issue) => issue.ruleId === 'CONSOLE_ERROR' || issue.ruleId === 'PAGE_EXCEPTION',
-  ).length;
-  const linkFindings = page.issues.filter((issue) => issue.ruleId.startsWith('LINK_')).length;
-
-  const summaries: CheckSummary[] = [
-    checkSummary('navigation', config.checks.navigation, navFindings),
-    checkSummary('links', config.checks.links, linkFindings),
-    checkSummary('images', config.checks.images, imageFindings),
-    checkSummary('console', config.checks.console, consoleFindings),
-  ];
-
   return {
     url: page.url,
     finalUrl: page.finalUrl,
@@ -262,7 +304,7 @@ function buildPageResult(page: RawPage, config: CrawlConfig): PageResult {
     loadMs: page.loadMs,
     wordCount: page.wordCount,
     domNodes: page.domNodes,
-    checkSummary: summaries,
+    checkSummary: buildCheckSummaries(config, page.issues, page.checkErrors),
     screenshots: page.screenshots,
     blockedReason: page.blockedReason,
     error: page.error,
@@ -286,6 +328,10 @@ async function crawlOne(
   const page = await session.newPage();
   const consoleErrors: string[] = [];
   const pageErrors: string[] = [];
+  const resourceFailures: ResourceFailure[] = [];
+  const checkErrors: Partial<Record<CheckId, string>> = {};
+  const accessibilityIssues: IssueDraft[] = [];
+  const layoutIssues: IssueDraft[] = [];
   const loadStarted = Date.now();
   let httpStatus: number | null = null;
   let error: string | null = null;
@@ -294,12 +340,39 @@ async function crawlOne(
   let finalUrl = item.url;
   let screenshots: PageResult['screenshots'] = [];
   let screenshotArtifactId: string | undefined;
+  let headers: Record<string, string> = {};
+  let loadMs: number | null = null;
 
   page.on('console', (message) => {
     if (message.type() === 'error') consoleErrors.push(message.text().slice(0, 1_000));
   });
   page.on('pageerror', (pageError) => {
     pageErrors.push((pageError.message || String(pageError)).slice(0, 1_000));
+  });
+  page.on('response', (response) => {
+    const request = response.request();
+    const resourceType = request.resourceType();
+    if (
+      response.status() >= 400 &&
+      ['script', 'stylesheet', 'font', 'xhr', 'fetch'].includes(resourceType)
+    ) {
+      resourceFailures.push({
+        url: request.url(),
+        resourceType,
+        status: response.status(),
+        error: null,
+      });
+    }
+  });
+  page.on('requestfailed', (request) => {
+    const resourceType = request.resourceType();
+    if (!['script', 'stylesheet', 'font', 'xhr', 'fetch'].includes(resourceType)) return;
+    resourceFailures.push({
+      url: request.url(),
+      resourceType,
+      status: null,
+      error: request.failure()?.errorText ?? 'Request failed',
+    });
   });
 
   try {
@@ -310,12 +383,37 @@ async function crawlOne(
     httpStatus = response?.status() ?? null;
     redirectChain = redirectChainOf(response);
     finalUrl = page.url();
+    if (response) {
+      try {
+        const rawHeaders = await response.allHeaders();
+        headers = Object.fromEntries(
+          Object.entries(rawHeaders).map(([key, value]) => [key.toLowerCase(), value]),
+        );
+      } catch {
+        headers = {};
+      }
+    }
     await delay(config.settleMs, signal);
+    loadMs = Date.now() - loadStarted;
 
     if (config.scrollToLoadLazyContent) {
       await scrollToLoadLazyContent(page);
     }
     extracted = await extractPage(page);
+
+    if (config.checks.accessibility) {
+      const accessibility = await collectAccessibilityIssues(page, item.url);
+      if (accessibility.error) checkErrors.accessibility = accessibility.error;
+      accessibilityIssues.push(...accessibility.issues);
+    }
+
+    if (config.checks.layout) {
+      for (const viewport of config.viewports) {
+        const layout = await collectLayoutIssues(page, item.url, viewport);
+        if (layout.error) checkErrors.layout = layout.error;
+        layoutIssues.push(...layout.issues);
+      }
+    }
 
     if (config.captureScreenshots) {
       const captured = await captureScreenshots(page, runId, item.url, config, hooks);
@@ -331,7 +429,6 @@ async function crawlOne(
     await page.close().catch(() => undefined);
   }
 
-  const loadMs = Date.now() - loadStarted;
   const classification =
     extracted !== null
       ? classifyPage(finalUrl, extracted, httpStatus)
@@ -355,17 +452,38 @@ async function crawlOne(
     blockedReason: null,
     error,
     redirectChain,
+    headers,
     consoleErrors,
     pageErrors,
+    resourceFailures,
+    checkErrors,
     issues: [],
   };
 
-  raw.issues = pageIssues(raw, config);
+  if (config.checks.navigation) {
+    raw.issues.push(
+      ...collectNavigationIssues({
+        url: item.url,
+        httpStatus: raw.httpStatus,
+        error: raw.error,
+        redirectChain: raw.redirectChain,
+        classification: raw.classification,
+      }),
+    );
+  }
+  if (config.checks.images && extracted)
+    raw.issues.push(...collectImageIssues(item.url, extracted));
+  if (config.checks.console) {
+    raw.issues.push(...consoleIssues(raw, config));
+    raw.issues.push(...collectResourceIssues(item.url, resourceFailures));
+  }
+  raw.issues.push(...auditIssues(raw, config));
+  raw.issues.push(...accessibilityIssues, ...layoutIssues);
 
   const links: string[] = [];
   if (extracted) {
     for (const link of extracted.links) {
-      const resolved = resolveHttpUrl(link.href, finalUrl);
+      const resolved = resolveHttpUrl(link.absoluteHref, finalUrl);
       if (resolved) links.push(resolved);
     }
   }
@@ -397,7 +515,7 @@ function failedSummary(
 }
 
 /**
- * Deterministic BFS crawl and Phase 1 checks. Returns partial results on
+ * Deterministic BFS crawl and Phase 2 checks. Returns partial results on
  * cancellation and never emits an artifact reference before awaiting onArtifact.
  */
 export async function runScan(request: ScanRequest, hooks: EngineHooks): Promise<ScanSummary> {
@@ -565,10 +683,13 @@ export async function runScan(request: ScanRequest, hooks: EngineHooks): Promise
           blockedReason: 'Disallowed by robots.txt',
           error: null,
           redirectChain: [],
+          headers: {},
           consoleErrors: [],
           pageErrors: [],
+          resourceFailures: [],
+          checkErrors: {},
           issues: [
-            buildIssue('NAV_BLOCKED', item.url, {
+            buildIssue('CRAWL_ROBOTS_BLOCKED', item.url, {
               discriminator: 'robots.txt',
               evidence: { metadata: { reason: 'robots.txt' } },
             }),
@@ -664,13 +785,18 @@ export async function runScan(request: ScanRequest, hooks: EngineHooks): Promise
       timedOut = limitsReached.includes('maxRunDurationMs');
     }
 
-    // Link analysis runs after crawling so status for every discovered internal
-    // target is known. This keeps findings deterministic and avoids speculative
-    // network requests.
+    // Cross-page analysis runs after crawling so all target statuses and
+    // titles are known. Each finding is deterministic and fingerprinted.
     if (!signal.aborted || pages.size > 0) {
       for (const page of pages.values()) {
         const links = linkIssuesForPage(page, lookup, config, startOrigin);
         page.issues.push(...links);
+      }
+      const duplicates = duplicateTitleIssues(
+        [...pages.values()].map((page) => ({ pageUrl: page.url, title: page.title })),
+      );
+      for (const issue of duplicates) {
+        pages.get(issue.pageUrl)?.issues.push(issue);
       }
     }
 

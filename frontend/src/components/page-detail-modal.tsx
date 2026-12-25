@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { ExternalLink, ImageOff } from 'lucide-react';
+import { Download, ExternalLink, ImageOff } from 'lucide-react';
 import { api, artifactUrl, getErrorMessage } from '../lib/api.js';
 import { formatDateTime, formatDuration, formatNumber } from '../lib/format.js';
 import { Badge, ErrorState, LoadingState, Modal, PageStatusBadge } from './ui.js';
@@ -55,6 +55,15 @@ export function PageDetailModal({
             ) : null}
             {page.data.loadMs !== null ? (
               <Badge tone="info">{formatDuration(page.data.loadMs)}</Badge>
+            ) : null}
+            {page.data.domArtifactId ? (
+              <a
+                href={artifactUrl(page.data.domArtifactId)}
+                download
+                className="inline-flex items-center gap-1 text-[11px] text-muted hover:text-accent-bright"
+              >
+                DOM snapshot <Download className="size-3" />
+              </a>
             ) : null}
             <a
               href={page.data.finalUrl ?? page.data.url}

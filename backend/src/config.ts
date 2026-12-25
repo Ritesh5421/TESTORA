@@ -20,6 +20,8 @@ const envSchema = z.object({
   ALLOW_PRIVATE_TARGETS: booleanString,
   STORAGE_DIR: z.string().min(1).default('./storage'),
   WTA_API_URL: z.string().optional(),
+  RATE_LIMIT_MAX: z.coerce.number().int().min(1).default(600),
+  RATE_LIMIT_WINDOW_MS: z.coerce.number().int().min(1_000).default(60_000),
 });
 
 export type AppConfig = {
@@ -33,6 +35,8 @@ export type AppConfig = {
   maxConcurrentRuns: number;
   allowPrivateTargets: boolean;
   storageDir: string;
+  rateLimitMax: number;
+  rateLimitWindowMs: number;
 };
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
@@ -55,5 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): AppConfig {
     maxConcurrentRuns: parsed.data.MAX_CONCURRENT_RUNS,
     allowPrivateTargets: parsed.data.ALLOW_PRIVATE_TARGETS,
     storageDir: parsed.data.STORAGE_DIR,
+    rateLimitMax: parsed.data.RATE_LIMIT_MAX,
+    rateLimitWindowMs: parsed.data.RATE_LIMIT_WINDOW_MS,
   };
 }

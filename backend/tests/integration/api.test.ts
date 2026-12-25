@@ -5,7 +5,7 @@ import path from 'node:path';
 import { createServer, type Server } from 'node:http';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import request from 'supertest';
-import { PrismaClient } from '@prisma/client';
+import { PrismaClient, type Prisma } from '@prisma/client';
 import { Server as SocketServer } from 'socket.io';
 import { io as createSocketClient, type Socket } from 'socket.io-client';
 import pino from 'pino';
@@ -14,8 +14,8 @@ import { RunOrchestrator } from '../../src/orchestrator.js';
 import { LocalArtifactStorage } from '../../src/storage.js';
 import { SocketRealtimePublisher, attachSocketGateway } from '../../src/realtime.js';
 import { createApp } from '../../src/app.js';
-import { loadConfig } from '../../src/config.js';
-import type { PageResult } from '@wta/contracts';
+import { loadConfig, type AppConfig } from '../../src/config.js';
+import { reportDocumentSchema, type PageResult } from '@wta/contracts';
 
 const databaseUrl = process.env.DATABASE_URL;
 if (!databaseUrl) throw new Error('DATABASE_URL is required for integration tests');
@@ -27,6 +27,7 @@ let orchestrator: RunOrchestrator;
 let httpServer: Server;
 let io: SocketServer;
 let baseUrl: string;
+let appConfig: AppConfig;
 
 const pngBytes = new Uint8Array([0x89, 0x50, 0x4e, 0x47, ...new Array(1_024).fill(0x42)]);
 
@@ -143,6 +144,22 @@ const fakeEngine: EngineAdapter = {
     };
     await hooks.onPage(about);
 
+    // The same issue occurs on a second page. Page counts must reflect distinct
+    // issues affecting each page, not only the issue's primary pageId.
+    await hooks.onIssue({
+      ruleId: 'LINK_BROKEN',
+      category: 'LINKS',
+      severity: 'HIGH',
+      title: 'Broken link',
+      description: 'A link returns 404.',
+      remediation: 'Fix the link.',
+      pageUrl: about.url,
+      selector: 'a[href="/about-missing"]',
+      viewport: 'desktop',
+      fingerprint: 'f'.repeat(32),
+      evidence: { selector: 'a[href="/about-missing"]' },
+    });
+
     const finishedAt = new Date();
     const summary = {
       runId: scanRequest.runId,
@@ -174,7 +191,7 @@ beforeAll(async () => {
   storage = new LocalArtifactStorage(storageRoot);
   await storage.init();
 
-  const config = loadConfig({
+  appConfig = loadConfig({
     ...process.env,
     ENABLE_WORKER: 'false',
     ALLOW_PRIVATE_TARGETS: 'false',
@@ -202,7 +219,7 @@ beforeAll(async () => {
     orchestrator,
     storage,
     publisher,
-    config,
+    config: appConfig,
     logger,
   });
   httpServer.on('request', app);
@@ -288,7 +305,12 @@ describe('backend integration', () => {
     const home = pages.body.items.find((page: Record<string, unknown>) =>
       String(page.url).endsWith('/'),
     );
+    const about = pages.body.items.find(
+      (page: Record<string, unknown>) => page.url === 'https://fixture.test/about',
+    );
     expect(home.screenshotArtifactId).toBeTruthy();
+    expect(home.issueCount).toBe(1);
+    expect(about.issueCount).toBe(1);
 
     const pageDetail = await request(baseUrl)
       .get(`/api/v1/runs/${runId}/pages/${home.id}`)
@@ -303,12 +325,12 @@ describe('backend integration', () => {
 
     const issues = await request(baseUrl).get(`/api/v1/runs/${runId}/issues`).expect(200);
     expect(issues.body.total).toBe(1);
-    expect(issues.body.items[0].occurrences).toBe(2);
+    expect(issues.body.items[0].occurrences).toBe(3);
 
     const issueDetail = await request(baseUrl)
       .get(`/api/v1/issues/${issues.body.items[0].id}`)
       .expect(200);
-    expect(issueDetail.body.occurrencesDetail).toHaveLength(1);
+    expect(issueDetail.body.occurrencesDetail).toHaveLength(2);
 
     const patched = await request(baseUrl)
       .patch(`/api/v1/issues/${issues.body.items[0].id}`)
@@ -320,6 +342,69 @@ describe('backend integration', () => {
     expect(dashboard.body.totals.runs).toBe(1);
     expect(dashboard.body.totals.pagesCrawled).toBe(2);
     expect(dashboard.body.recentRuns).toHaveLength(1);
+
+    const reportResponse = await request(baseUrl).get(`/api/v1/runs/${runId}/report`).expect(200);
+    const report = reportDocumentSchema.parse(reportResponse.body);
+    expect(report.run.id).toBe(runId);
+    expect(report.summary.issuesTotal).toBe(1);
+    expect(report.summary.severityCounts.HIGH).toBe(1);
+    expect(report.summary.categoryCounts.LINKS).toBe(1);
+    expect(report.summary.checkCoverage.find((check) => check.check === 'links')?.findings).toBe(1);
+    expect(report.pages).toHaveLength(2);
+    expect(report.issues[0]?.occurrences).toHaveLength(2);
+    expect(report.ruleCatalog.map((rule) => rule.id)).toEqual(['LINK_BROKEN']);
+
+    const html = await request(baseUrl)
+      .get(`/api/v1/runs/${runId}/report/export?format=html`)
+      .expect(200);
+    expect(html.headers['content-type']).toContain('text/html');
+    expect(html.headers['content-disposition']).toContain('attachment');
+    expect(html.text).toContain('<!doctype html>');
+    expect(html.text).toContain('Fixture home');
+
+    const csv = await request(baseUrl)
+      .get(`/api/v1/runs/${runId}/report/export?format=csv`)
+      .expect(200);
+    expect(csv.headers['content-type']).toContain('text/csv');
+    expect(csv.text.startsWith('"issueId","ruleId"')).toBe(true);
+    expect(csv.text).toContain('"LINK_BROKEN"');
+
+    const json = await request(baseUrl)
+      .get(`/api/v1/runs/${runId}/report/export?format=json`)
+      .expect(200);
+    expect(json.headers['content-type']).toContain('application/json');
+    expect(reportDocumentSchema.parse(JSON.parse(json.text)).run.id).toBe(runId);
+
+    const reports = await prisma.report.findMany({ where: { runId } });
+    expect(reports.map((entry) => entry.format).sort()).toEqual(['csv', 'html', 'json']);
+    expect(new Set(reports.map((entry) => entry.artifactId)).size).toBe(3);
+    const reportArtifactFilter: Prisma.ArtifactWhereInput = {
+      runId,
+      kind: { in: ['REPORT_HTML', 'REPORT_JSON', 'REPORT_CSV'] },
+    };
+    expect(await prisma.artifact.count({ where: reportArtifactFilter })).toBe(3);
+
+    // Regeneration replaces the existing report artifact instead of duplicating it.
+    await request(baseUrl).get(`/api/v1/runs/${runId}/report/export?format=html`).expect(200);
+    expect(await prisma.report.count({ where: { runId } })).toBe(3);
+    expect(await prisma.artifact.count({ where: reportArtifactFilter })).toBe(3);
+
+    const analytics = await request(baseUrl).get('/api/v1/analytics?range=30d').expect(200);
+    expect(analytics.body.range).toBe('30d');
+    expect(analytics.body.runs).toBe(1);
+    expect(analytics.body.completedRuns).toBe(1);
+    expect(analytics.body.completionRate).toBe(1);
+    expect(analytics.body.severityCounts.HIGH).toBe(1);
+    expect(analytics.body.categoryCounts.LINKS).toBe(1);
+    expect(analytics.body.topRules[0]).toMatchObject({ ruleId: 'LINK_BROKEN', count: 1 });
+    expect(analytics.body.topPages).toHaveLength(2);
+    expect(new Set(analytics.body.topPages.map((page: { url: string }) => page.url)).size).toBe(2);
+    expect(analytics.body.issueTrend.length).toBeGreaterThanOrEqual(7);
+  });
+
+  it('returns 404 for reports and analytics of unknown runs', async () => {
+    await request(baseUrl).get('/api/v1/runs/missing/report').expect(404);
+    await request(baseUrl).get('/api/v1/runs/missing/report/export?format=html').expect(404);
   });
 
   it('cancels a queued run and rejects invalid cancellation', async () => {
@@ -331,6 +416,50 @@ describe('backend integration', () => {
 
     const second = await request(baseUrl).post(`/api/v1/runs/${runId}/cancel`).expect(409);
     expect(second.body.error.code).toBe('RUN_STATE_INVALID');
+  });
+
+  it('recovers runs interrupted by a server restart', async () => {
+    const projectId = await createProject();
+    const runId = await startRun(projectId);
+    await prisma.testRun.update({
+      where: { id: runId },
+      data: { status: 'RUNNING', phase: 'TESTING', progress: 40 },
+    });
+
+    const recovery = new RunOrchestrator({
+      prisma,
+      engine: fakeEngine,
+      storage,
+      publisher: new SocketRealtimePublisher(io),
+      logger: pino({ level: 'silent' }),
+      config: { enableWorker: true, maxConcurrentRuns: 1, allowPrivateTargets: false },
+    });
+    await recovery.start();
+    await recovery.stop();
+
+    const recovered = await prisma.testRun.findUniqueOrThrow({ where: { id: runId } });
+    expect(recovered.status).toBe('FAILED');
+    expect(recovered.phase).toBe('DONE');
+    expect(recovered.progress).toBe(100);
+    expect(recovered.error).toContain('interrupted');
+  });
+
+  it('rate limits request storms with a contract error', async () => {
+    const limited = createApp({
+      prisma,
+      engine: fakeEngine,
+      orchestrator,
+      storage,
+      publisher: new SocketRealtimePublisher(io),
+      config: { ...appConfig, rateLimitMax: 2, rateLimitWindowMs: 10_000 },
+      logger: pino({ level: 'silent' }),
+    });
+
+    await request(limited).get('/api/v1/health').expect(200);
+    await request(limited).get('/api/v1/health').expect(200);
+    const response = await request(limited).get('/api/v1/health').expect(429);
+    expect(response.body.error.code).toBe('RATE_LIMITED');
+    expect(response.headers['retry-after']).toBeDefined();
   });
 
   it('emits ordered socket events for a live run', async () => {

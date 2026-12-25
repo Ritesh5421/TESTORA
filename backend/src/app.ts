@@ -5,6 +5,8 @@ import helmet from 'helmet';
 import { pinoHttp } from 'pino-http';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import {
+  analyticsQuerySchema,
+  analyticsSchema,
   crawlConfigSchema,
   createProjectRequestSchema,
   dashboardStatsSchema,
@@ -22,6 +24,8 @@ import {
   preflightResponseSchema,
   projectListSchema,
   projectSchema,
+  reportDocumentSchema,
+  reportExportQuerySchema,
   runListSchema,
   startRunRequestSchema,
   testRunDetailSchema,
@@ -33,9 +37,12 @@ import {
   type UrlPolicy,
 } from '@wta/contracts';
 import type { Logger } from 'pino';
+import { buildAnalytics } from './analytics.js';
 import type { AppConfig } from './config.js';
 import type { EngineAdapter } from './engine.js';
 import { AppError, errorHandler, notFound, notFoundHandler } from './errors.js';
+import { createRateLimitMiddleware } from './rateLimit.js';
+import { ReportService } from './reports.js';
 import {
   issueDetailToDto,
   issueSummaryToDto,
@@ -93,6 +100,7 @@ async function ensureWorkspace(prisma: PrismaClient): Promise<{ id: string }> {
 export function createApp(deps: AppDependencies): Express {
   const { prisma, engine, orchestrator, storage, publisher, config, logger } = deps;
   const app = express();
+  const reports = new ReportService(prisma, storage);
   const startedAt = Date.now();
 
   app.disable('x-powered-by');
@@ -104,6 +112,12 @@ export function createApp(deps: AppDependencies): Express {
         response.setHeader('x-request-id', id);
         return id;
       },
+    }),
+  );
+  app.use(
+    createRateLimitMiddleware({
+      max: config.rateLimitMax,
+      windowMs: config.rateLimitWindowMs,
     }),
   );
   app.use(helmet());
@@ -407,6 +421,36 @@ export function createApp(deps: AppDependencies): Express {
   );
 
   router.get(
+    '/runs/:runId/report',
+    asyncHandler(async (request, response) => {
+      const runId = param(request, 'runId');
+      const run = await prisma.testRun.findUnique({ where: { id: runId }, select: { id: true } });
+      if (!run) throw notFound('RUN_NOT_FOUND', 'Run not found.');
+      const document = await reports.build(runId);
+      response.setHeader('Cache-Control', 'no-store');
+      response.status(200).json(reportDocumentSchema.parse(document));
+    }),
+  );
+
+  router.get(
+    '/runs/:runId/report/export',
+    asyncHandler(async (request, response) => {
+      const runId = param(request, 'runId');
+      const query = reportExportQuerySchema.parse(request.query);
+      const run = await prisma.testRun.findUnique({ where: { id: runId }, select: { id: true } });
+      if (!run) throw notFound('RUN_NOT_FOUND', 'Run not found.');
+      const exported = await reports.export(runId, query.format);
+      response.setHeader('Content-Type', exported.artifact.mimeType);
+      response.setHeader(
+        'Content-Disposition',
+        `attachment; filename="report-${runId}.${query.format}"`,
+      );
+      response.setHeader('Cache-Control', 'no-store');
+      response.status(200).send(exported.data);
+    }),
+  );
+
+  router.get(
     '/runs/:runId/pages',
     asyncHandler(async (request, response) => {
       const run = await prisma.testRun.findUnique({
@@ -554,6 +598,15 @@ export function createApp(deps: AppDependencies): Express {
         `${artifact.mimeType.startsWith('image/') ? 'inline' : 'attachment'}; filename="${artifact.id}"`,
       );
       response.status(200).send(data);
+    }),
+  );
+
+  router.get(
+    '/analytics',
+    asyncHandler(async (request, response) => {
+      const query = analyticsQuerySchema.parse(request.query);
+      const analytics = await buildAnalytics(prisma, query.range);
+      response.status(200).json(analyticsSchema.parse(analytics));
     }),
   );
 

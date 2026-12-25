@@ -79,6 +79,11 @@ async function main(): Promise<void> {
     await new Promise<void>((resolve) => {
       io.close(() => resolve());
     });
+    if (httpServer.listening) {
+      await new Promise<void>((resolve) => {
+        httpServer.close(() => resolve());
+      });
+    }
     await prisma.$disconnect();
   };
 

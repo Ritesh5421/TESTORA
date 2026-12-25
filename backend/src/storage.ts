@@ -1,8 +1,13 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import type { ArtifactInput } from '@wta/contracts';
 import { AppError } from './errors.js';
+
+export interface StorageSaveInput {
+  runId: string;
+  suggestedName: string;
+  data: Uint8Array;
+}
 
 function safeSegment(value: string, fallback: string): string {
   const cleaned = value
@@ -34,7 +39,7 @@ export class LocalArtifactStorage {
     await mkdir(this.root, { recursive: true });
   }
 
-  async save(input: ArtifactInput): Promise<SavedArtifact> {
+  async save(input: StorageSaveInput): Promise<SavedArtifact> {
     const runSegment = safeSegment(input.runId, 'run');
     const fileName = `${randomUUID()}-${safeSegment(input.suggestedName, 'artifact')}`;
     const directory = path.join(this.root, 'runs', runSegment);
@@ -62,6 +67,11 @@ export class LocalArtifactStorage {
     } catch {
       throw new AppError('STORAGE_ERROR', 404, 'The artifact file is missing from storage.');
     }
+  }
+
+  /** Removes a generated artifact file. Missing files are treated as already gone. */
+  async delete(relativePath: string): Promise<void> {
+    await rm(this.absolutePath(relativePath), { force: true });
   }
 
   private assertContained(absolute: string): void {

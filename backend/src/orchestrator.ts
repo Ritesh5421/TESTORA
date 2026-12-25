@@ -66,6 +66,7 @@ function occurrenceKey(pageId: string, selector: string | null): string {
 export class RunOrchestrator {
   private readonly queue: string[] = [];
   private readonly active = new Map<string, AbortController>();
+  private readonly tasks = new Map<string, Promise<void>>();
   private started = false;
 
   readonly prisma: PrismaClient;
@@ -101,6 +102,7 @@ export class RunOrchestrator {
       data: {
         status: 'FAILED',
         phase: 'DONE',
+        progress: 100,
         finishedAt: new Date(),
         error: 'The scan was interrupted by a server restart.',
       },
@@ -135,6 +137,7 @@ export class RunOrchestrator {
     for (const controller of this.active.values()) controller.abort();
     this.active.clear();
     this.queue.length = 0;
+    await Promise.allSettled([...this.tasks.values()]);
   }
 
   private drain(): void {
@@ -144,14 +147,16 @@ export class RunOrchestrator {
       if (!runId || this.active.has(runId)) continue;
       const controller = new AbortController();
       this.active.set(runId, controller);
-      this.execute(runId, controller)
+      const task = this.execute(runId, controller)
         .catch((error) => {
           this.logger.error({ err: error, runId }, 'Run execution crashed');
         })
         .finally(() => {
           this.active.delete(runId);
+          this.tasks.delete(runId);
           this.drain();
         });
+      this.tasks.set(runId, task);
     }
   }
 
@@ -363,7 +368,7 @@ export class RunOrchestrator {
         error: result.error,
       },
     });
-    const issueCount = await this.prisma.issue.count({ where: { pageId: page.id } });
+    const issueCount = await this.countPageIssues(page.id);
     if (issueCount !== page.issueCount) {
       page.issueCount = issueCount;
       await this.prisma.page.update({ where: { id: page.id }, data: { issueCount } });
@@ -372,6 +377,20 @@ export class RunOrchestrator {
       runId,
       page: pageSummaryToDto(page),
     });
+  }
+
+  /**
+   * Counts distinct issues affecting a page. Counting occurrence rows would
+   * overstate pages where one issue has several selectors, and counting only
+   * Issue.pageId would miss secondary occurrences on other pages.
+   */
+  private async countPageIssues(pageId: string): Promise<number> {
+    const rows = await this.prisma.issueOccurrence.findMany({
+      where: { pageId },
+      distinct: ['issueId'],
+      select: { issueId: true },
+    });
+    return rows.length;
   }
 
   private async persistIssue(
@@ -447,7 +466,7 @@ export class RunOrchestrator {
       data: { occurrences: occurrenceSum._sum.count ?? 1 },
     });
 
-    const pageIssueCount = await this.prisma.issue.count({ where: { pageId: page.id } });
+    const pageIssueCount = await this.countPageIssues(page.id);
     await this.prisma.page.update({
       where: { id: page.id },
       data: { issueCount: pageIssueCount },

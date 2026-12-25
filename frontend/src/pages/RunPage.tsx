@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   Activity,
@@ -8,26 +8,43 @@ import {
   Bug,
   Camera,
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Circle,
   Clock,
+  Download,
+  FileJson,
   FileSearch,
+  FileSpreadsheet,
+  FileText,
   Globe2,
   Loader2,
   RefreshCw,
+  Search,
 } from 'lucide-react';
 import { Link, useParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import type {
-  IssueCreatedEvent,
-  PageCompletedEvent,
-  RunFinishedEvent,
-  RunLogEvent,
-  RunProgressEvent,
-  RunStatus,
-  RunStatusEvent,
-  ServerEventName,
+import {
+  ISSUE_CATEGORIES,
+  ISSUE_STATUSES,
+  PAGE_CLASSIFICATIONS,
+  PAGE_STATUSES,
+  SEVERITIES,
+  type IssueCategory,
+  type IssueCreatedEvent,
+  type IssueStatus,
+  type PageClassification,
+  type PageCompletedEvent,
+  type PageStatus,
+  type RunFinishedEvent,
+  type RunLogEvent,
+  type RunProgressEvent,
+  type RunStatus,
+  type RunStatusEvent,
+  type ServerEventName,
+  type Severity,
 } from '@wta/contracts';
-import { api, getErrorMessage } from '../lib/api.js';
+import { api, getErrorMessage, reportExportUrl } from '../lib/api.js';
 import { cn } from '../lib/cn.js';
 import { formatDateTime, formatDuration, formatNumber, formatRelative } from '../lib/format.js';
 import { subscribeToRun } from '../lib/socket.js';
@@ -49,9 +66,34 @@ import {
   ScoreRing,
   SeverityBadge,
   Spinner,
+  inputClassName,
+  selectClassName,
 } from '../components/ui.js';
 
 type Tab = 'pages' | 'issues' | 'activity';
+
+const LIST_PAGE_SIZE = 25;
+
+const REPORT_FORMATS = [
+  {
+    format: 'html' as const,
+    label: 'HTML report',
+    description: 'Standalone, escaped summary for sharing or printing.',
+    icon: FileText,
+  },
+  {
+    format: 'json' as const,
+    label: 'JSON report',
+    description: 'Canonical portable document for automation and archives.',
+    icon: FileJson,
+  },
+  {
+    format: 'csv' as const,
+    label: 'CSV issues',
+    description: 'One row per finding with formula-safe spreadsheet cells.',
+    icon: FileSpreadsheet,
+  },
+];
 
 interface ActivityItem {
   id: string;
@@ -125,6 +167,17 @@ export default function RunPage() {
   const [liveStatus, setLiveStatus] = useState<RunStatus | null>(null);
   const [selectedPageId, setSelectedPageId] = useState<string | null>(null);
   const [selectedIssueId, setSelectedIssueId] = useState<string | null>(null);
+  const [pageSearch, setPageSearch] = useState('');
+  const deferredPageSearch = useDeferredValue(pageSearch);
+  const [pageStatus, setPageStatus] = useState<PageStatus | ''>('');
+  const [pageClassification, setPageClassification] = useState<PageClassification | ''>('');
+  const [pageOffset, setPageOffset] = useState(0);
+  const [issueSearch, setIssueSearch] = useState('');
+  const deferredIssueSearch = useDeferredValue(issueSearch);
+  const [issueSeverity, setIssueSeverity] = useState<Severity | ''>('');
+  const [issueCategory, setIssueCategory] = useState<IssueCategory | ''>('');
+  const [issueStatus, setIssueStatus] = useState<IssueStatus | ''>('');
+  const [issueOffset, setIssueOffset] = useState(0);
   const finishedToast = useRef<string | null>(null);
 
   const runQuery = useQuery({
@@ -141,15 +194,59 @@ export default function RunPage() {
   const isActive = runStatus === 'QUEUED' || runStatus === 'RUNNING';
 
   const pagesQuery = useQuery({
-    queryKey: ['run', runId, 'pages'],
-    queryFn: ({ signal }) => api.listRunPages(runId, { limit: 100 }, signal),
+    queryKey: [
+      'run',
+      runId,
+      'pages',
+      {
+        q: deferredPageSearch.trim(),
+        status: pageStatus,
+        classification: pageClassification,
+        offset: pageOffset,
+      },
+    ],
+    queryFn: ({ signal }) =>
+      api.listRunPages(
+        runId,
+        {
+          limit: LIST_PAGE_SIZE,
+          offset: pageOffset,
+          q: deferredPageSearch.trim() || undefined,
+          status: pageStatus || undefined,
+          classification: pageClassification || undefined,
+        },
+        signal,
+      ),
     enabled: runId.length > 0,
     refetchInterval: isActive ? 3_000 : false,
   });
 
   const issuesQuery = useQuery({
-    queryKey: ['run', runId, 'issues'],
-    queryFn: ({ signal }) => api.listRunIssues(runId, { limit: 100 }, signal),
+    queryKey: [
+      'run',
+      runId,
+      'issues',
+      {
+        q: deferredIssueSearch.trim(),
+        severity: issueSeverity,
+        category: issueCategory,
+        status: issueStatus,
+        offset: issueOffset,
+      },
+    ],
+    queryFn: ({ signal }) =>
+      api.listRunIssues(
+        runId,
+        {
+          limit: LIST_PAGE_SIZE,
+          offset: issueOffset,
+          q: deferredIssueSearch.trim() || undefined,
+          severity: issueSeverity || undefined,
+          category: issueCategory || undefined,
+          status: issueStatus || undefined,
+        },
+        signal,
+      ),
     enabled: runId.length > 0,
     refetchInterval: isActive ? 3_000 : false,
   });
@@ -242,6 +339,12 @@ export default function RunPage() {
   const issues = issuesQuery.data?.items ?? [];
   const activePhaseIndex = phaseIndex(currentPhase);
   const active = status === 'QUEUED' || status === 'RUNNING';
+  const pageTotal = pagesQuery.data?.total ?? 0;
+  const issueTotal = issuesQuery.data?.total ?? 0;
+  const pageNumber = Math.floor(pageOffset / LIST_PAGE_SIZE) + 1;
+  const pageCount = Math.max(1, Math.ceil(pageTotal / LIST_PAGE_SIZE));
+  const issueNumber = Math.floor(issueOffset / LIST_PAGE_SIZE) + 1;
+  const issuePageCount = Math.max(1, Math.ceil(issueTotal / LIST_PAGE_SIZE));
 
   return (
     <div className="space-y-6">
@@ -419,6 +522,53 @@ export default function RunPage() {
         </div>
       </Card>
 
+      <Card>
+        <CardHeader
+          title="Reports & exports"
+          description="Generated from persisted run data with the shared report contract. Files are escaped and safe to share."
+          action={
+            active ? <Badge tone="warning">run active</Badge> : <Badge tone="success">ready</Badge>
+          }
+        />
+        <div className="grid gap-2 p-5 sm:grid-cols-3">
+          {REPORT_FORMATS.map(({ format, label, description, icon: Icon }) => {
+            const content = (
+              <>
+                <span className="flex size-8 shrink-0 items-center justify-center rounded-lg border border-line bg-raised text-muted">
+                  <Icon className="size-3.5" />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-xs font-medium text-ink">{label}</span>
+                  <span className="mt-0.5 block text-[10px] leading-4 text-faint">
+                    {description}
+                  </span>
+                </span>
+                <Download className="size-3.5 shrink-0 text-faint" />
+              </>
+            );
+            return active ? (
+              <div
+                key={format}
+                aria-disabled="true"
+                title="Reports are available when the run finishes."
+                className="flex cursor-not-allowed items-center gap-3 rounded-lg border border-line bg-canvas/30 p-3 opacity-50"
+              >
+                {content}
+              </div>
+            ) : (
+              <a
+                key={format}
+                href={reportExportUrl(runId, format)}
+                download
+                className="flex items-center gap-3 rounded-lg border border-line bg-canvas/40 p-3 transition-colors hover:border-accent/40 hover:bg-white/[0.03]"
+              >
+                {content}
+              </a>
+            );
+          })}
+        </div>
+      </Card>
+
       <div className="flex gap-1 border-b border-line">
         {(
           [
@@ -455,10 +605,57 @@ export default function RunPage() {
               pagesQuery.isFetching ? (
                 <Spinner className="size-3.5" />
               ) : (
-                <Badge tone="neutral">{pages.length} shown</Badge>
+                <Badge tone="neutral">{pageTotal} matching</Badge>
               )
             }
           />
+          <div className="flex flex-col gap-2 p-4 pb-0 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+              <input
+                className={`${inputClassName} h-9 pl-9 text-xs`}
+                placeholder="Search page title or URL…"
+                value={pageSearch}
+                onChange={(event) => {
+                  setPageSearch(event.target.value);
+                  setPageOffset(0);
+                }}
+                aria-label="Search pages"
+              />
+            </div>
+            <select
+              className={selectClassName}
+              value={pageStatus}
+              onChange={(event) => {
+                setPageStatus(event.target.value as PageStatus | '');
+                setPageOffset(0);
+              }}
+              aria-label="Filter pages by status"
+            >
+              <option value="">All statuses</option>
+              {PAGE_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {value.toLowerCase()}
+                </option>
+              ))}
+            </select>
+            <select
+              className={selectClassName}
+              value={pageClassification}
+              onChange={(event) => {
+                setPageClassification(event.target.value as PageClassification | '');
+                setPageOffset(0);
+              }}
+              aria-label="Filter pages by classification"
+            >
+              <option value="">All types</option>
+              {PAGE_CLASSIFICATIONS.map((value) => (
+                <option key={value} value={value}>
+                  {value}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="mt-3">
             {pagesQuery.isPending ? (
               <LoadingState label="Loading pages" />
@@ -472,11 +669,17 @@ export default function RunPage() {
             ) : pages.length === 0 ? (
               <EmptyState
                 icon={<Globe2 className="size-5" />}
-                title="No pages persisted yet"
+                title={
+                  pageSearch || pageStatus || pageClassification
+                    ? 'No pages match these filters'
+                    : 'No pages persisted yet'
+                }
                 description={
-                  active
-                    ? 'Pages appear as soon as the crawl completes each navigation.'
-                    : 'This run did not persist any pages.'
+                  pageSearch || pageStatus || pageClassification
+                    ? 'Clear the search or filter controls to see the full crawled set.'
+                    : active
+                      ? 'Pages appear as soon as the crawl completes each navigation.'
+                      : 'This run did not persist any pages.'
                 }
               />
             ) : (
@@ -550,6 +753,35 @@ export default function RunPage() {
               </div>
             )}
           </div>
+          <div className="flex items-center justify-between border-t border-line px-4 py-3">
+            <p className="text-[11px] text-faint">
+              {pageTotal === 0
+                ? 'No results'
+                : `Showing ${pageOffset + 1}–${Math.min(pageOffset + LIST_PAGE_SIZE, pageTotal)} of ${pageTotal}`}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pageOffset === 0}
+                onClick={() => setPageOffset(Math.max(0, pageOffset - LIST_PAGE_SIZE))}
+                icon={<ChevronLeft className="size-3.5" />}
+              >
+                Previous
+              </Button>
+              <span className="font-mono text-[10px] text-faint">
+                {pageNumber}/{pageCount}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={pageOffset + LIST_PAGE_SIZE >= pageTotal}
+                onClick={() => setPageOffset(pageOffset + LIST_PAGE_SIZE)}
+              >
+                Next <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
+          </div>
         </Card>
       ) : null}
 
@@ -562,10 +794,73 @@ export default function RunPage() {
               issuesQuery.isFetching ? (
                 <Spinner className="size-3.5" />
               ) : (
-                <Badge tone="neutral">{issues.length} shown</Badge>
+                <Badge tone="neutral">{issueTotal} matching</Badge>
               )
             }
           />
+          <div className="flex flex-col gap-2 p-4 pb-0 sm:flex-row sm:items-center">
+            <div className="relative min-w-0 flex-1">
+              <Search className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-faint" />
+              <input
+                className={`${inputClassName} h-9 pl-9 text-xs`}
+                placeholder="Search finding title, rule or page…"
+                value={issueSearch}
+                onChange={(event) => {
+                  setIssueSearch(event.target.value);
+                  setIssueOffset(0);
+                }}
+                aria-label="Search findings"
+              />
+            </div>
+            <select
+              className={selectClassName}
+              value={issueSeverity}
+              onChange={(event) => {
+                setIssueSeverity(event.target.value as Severity | '');
+                setIssueOffset(0);
+              }}
+              aria-label="Filter findings by severity"
+            >
+              <option value="">All severities</option>
+              {SEVERITIES.map((value) => (
+                <option key={value} value={value}>
+                  {value.toLowerCase()}
+                </option>
+              ))}
+            </select>
+            <select
+              className={selectClassName}
+              value={issueCategory}
+              onChange={(event) => {
+                setIssueCategory(event.target.value as IssueCategory | '');
+                setIssueOffset(0);
+              }}
+              aria-label="Filter findings by category"
+            >
+              <option value="">All categories</option>
+              {ISSUE_CATEGORIES.map((value) => (
+                <option key={value} value={value}>
+                  {value.toLowerCase()}
+                </option>
+              ))}
+            </select>
+            <select
+              className={selectClassName}
+              value={issueStatus}
+              onChange={(event) => {
+                setIssueStatus(event.target.value as IssueStatus | '');
+                setIssueOffset(0);
+              }}
+              aria-label="Filter findings by state"
+            >
+              <option value="">All states</option>
+              {ISSUE_STATUSES.map((value) => (
+                <option key={value} value={value}>
+                  {value.toLowerCase()}
+                </option>
+              ))}
+            </select>
+          </div>
           <div className="mt-3">
             {issuesQuery.isPending ? (
               <LoadingState label="Loading findings" />
@@ -579,11 +874,19 @@ export default function RunPage() {
             ) : issues.length === 0 ? (
               <EmptyState
                 icon={<CheckCircle2 className="size-5 text-accent" />}
-                title={active ? 'No findings yet' : 'No findings in this run'}
+                title={
+                  issueSearch || issueSeverity || issueCategory || issueStatus
+                    ? 'No findings match these filters'
+                    : active
+                      ? 'No findings yet'
+                      : 'No findings in this run'
+                }
                 description={
-                  active
-                    ? 'Findings are persisted as checks complete.'
-                    : 'The deterministic checks did not record any issues for this run.'
+                  issueSearch || issueSeverity || issueCategory || issueStatus
+                    ? 'Clear the search or filters to see every persisted finding.'
+                    : active
+                      ? 'Findings are persisted as checks complete.'
+                      : 'The deterministic checks did not record any issues for this run.'
                 }
               />
             ) : (
@@ -639,6 +942,35 @@ export default function RunPage() {
                 </table>
               </div>
             )}
+          </div>
+          <div className="flex items-center justify-between border-t border-line px-4 py-3">
+            <p className="text-[11px] text-faint">
+              {issueTotal === 0
+                ? 'No results'
+                : `Showing ${issueOffset + 1}–${Math.min(issueOffset + LIST_PAGE_SIZE, issueTotal)} of ${issueTotal}`}
+            </p>
+            <div className="flex items-center gap-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={issueOffset === 0}
+                onClick={() => setIssueOffset(Math.max(0, issueOffset - LIST_PAGE_SIZE))}
+                icon={<ChevronLeft className="size-3.5" />}
+              >
+                Previous
+              </Button>
+              <span className="font-mono text-[10px] text-faint">
+                {issueNumber}/{issuePageCount}
+              </span>
+              <Button
+                size="sm"
+                variant="ghost"
+                disabled={issueOffset + LIST_PAGE_SIZE >= issueTotal}
+                onClick={() => setIssueOffset(issueOffset + LIST_PAGE_SIZE)}
+              >
+                Next <ChevronRight className="size-3.5" />
+              </Button>
+            </div>
           </div>
         </Card>
       ) : null}

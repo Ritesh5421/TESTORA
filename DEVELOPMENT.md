@@ -77,26 +77,28 @@ Authoritative project dashboard. A feature is complete only when **implemented, 
 
 ### Phase 2 — Feature Depth
 
-| ID  | Owner      | Task                                                        | Depends on | Status      |
-| --- | ---------- | ----------------------------------------------------------- | ---------- | ----------- |
-| A5  | Automation | Complete link validation, redirects, mixed content, anchors | A4         | Not started |
-| A6  | Automation | axe-core accessibility + deterministic form analysis        | A4         | Not started |
-| A7  | Automation | Layout and multi-viewport responsive checks                 | A4         | Not started |
-| A8  | Automation | SEO, passive security, performance and content checks       | A4         | Not started |
-| A9  | Automation | Rule mapping, fingerprints, dedupe, scoring, check coverage | A5–A8      | Not started |
-| B6  | Backend    | Pages, issues/occurrences, artifact streaming APIs          | B1, B4     | Not started |
-| B7  | Backend    | Report generation and export (HTML/JSON/CSV)                | B6, A9     | Not started |
-| B8  | Backend    | MCP stdio server and tools                                  | B3–B7      | Not started |
-| B9  | Backend    | Dashboard and analytics aggregates                          | B6, B7     | Not started |
-| B10 | Backend    | Hardening: recovery, rate limits, shutdown, storage safety  | B1–B9      | Not started |
-| F5  | Frontend   | Pages explorer and issues explorer                          | F2, B6     | Not started |
-| F6  | Frontend   | Issue detail and evidence viewer                            | F2, B6     | Not started |
-| F7  | Frontend   | Run summary/report and exports                              | F2, B7     | Not started |
-| F8  | Frontend   | Analytics dashboard                                         | F2, B9     | Not started |
-| F9  | Frontend   | Settings/MCP help, 404/error states                         | F1, B8     | Not started |
-| F10 | Frontend   | Responsive/a11y polish, component tests, build              | F3–F9      | Not started |
+| ID  | Owner      | Task                                                        | Depends on | Status |
+| --- | ---------- | ----------------------------------------------------------- | ---------- | ------ |
+| A5  | Automation | Complete link validation, redirects, mixed content, anchors | A4         | Done   |
+| A6  | Automation | axe-core accessibility + deterministic form analysis        | A4         | Done   |
+| A7  | Automation | Layout and multi-viewport responsive checks                 | A4         | Done   |
+| A8  | Automation | SEO, passive security, performance and content checks       | A4         | Done   |
+| A9  | Automation | Rule mapping, fingerprints, dedupe, scoring, check coverage | A5–A8      | Done   |
+| B6  | Backend    | Pages, issues/occurrences, artifact streaming APIs          | B1, B4     | Done   |
+| B7  | Backend    | Report generation and export (HTML/JSON/CSV)                | B6, A9     | Done   |
+| B8  | Backend    | MCP stdio server and tools                                  | B3–B7      | Done   |
+| B9  | Backend    | Dashboard and analytics aggregates                          | B6, B7     | Done   |
+| B10 | Backend    | Hardening: recovery, rate limits, shutdown, storage safety  | B1–B9      | Done   |
+| F5  | Frontend   | Pages explorer and issues explorer                          | F2, B6     | Done   |
+| F6  | Frontend   | Issue detail and evidence viewer                            | F2, B6     | Done   |
+| F7  | Frontend   | Run summary/report and exports                              | F2, B7     | Done   |
+| F8  | Frontend   | Analytics dashboard                                         | F2, B9     | Done   |
+| F9  | Frontend   | Settings/MCP help, 404/error states                         | F1, B8     | Done   |
+| F10 | Frontend   | Responsive/a11y polish, component tests, build              | F3–F9      | Done   |
 
 **Gate G2:** full v1 rules and UI exist; report exports valid; MCP tools verified; cancellation and recovery work; no mocks.
+
+**G2 status: passed 2026-12-25.** Phase 2 complete: 44 engine tests, 5 backend unit tests, 9 backend integration tests on `wta_test`, 8 frontend tests, production build with no chunk-size warnings, and `npm run verify` green. Report exports (HTML/JSON/CSV), analytics, all 10 MCP tools, cancellation, recovery and rate limiting were verified against the real stack.
 
 ### Phase 3 — Integration, QA & Release
 
@@ -139,14 +141,14 @@ Rules in force:
 | Monorepo skeleton    | Yes         | N/A        | Builds/typecheck pass | Phase 0 verification log                    | Complete    |
 | PostgreSQL container | Yes         | N/A        | Healthy               | `docker compose ps`                         | Complete    |
 | Playwright Chromium  | Yes         | N/A        | Browser download      | `npx playwright install chromium`           | Complete    |
-| Engine core          | Yes         | Yes        | 43 tests; fixture     | `npm run test -w @wta/engine`; G1           | Complete    |
+| Engine core          | Yes         | Yes        | 44 tests; fixture     | `npm run test -w @wta/engine`; G1           | Complete    |
 | Crawling             | Yes         | Yes        | BFS/limits/robots     | Engine tests + 8-page real-fixture smoke    | Complete    |
-| Backend API/DB       | Yes         | Yes        | 6 integration tests   | `npm run test:integration -w @wta/backend`  | Complete    |
+| Backend API/DB       | Yes         | Yes        | 9 integration tests   | `npm run test:integration -w @wta/backend`  | Complete    |
 | Live progress        | Yes         | Yes        | G1 + browser QA       | 32 ordered socket events; 30-event UI feed  | Complete    |
-| Checks / rules       | Partial     | Yes        | Phase 1 checks        | Navigation, links, images, console          | In progress |
-| Reports              | No          | No         | No                    | —                                           | Not started |
-| MCP                  | No          | No         | No                    | —                                           | Not started |
-| Dashboard            | Yes         | Yes        | 5 tests + browser QA  | Overview/project/run screens verified       | In progress |
+| Checks / rules       | Yes         | Yes        | 44 engine tests       | A5–A9 rules, multi-viewport analysis        | Complete    |
+| Reports              | Yes         | Yes        | Unit + integration    | HTML/JSON/CSV export, escaping, CSV safety  | Complete    |
+| MCP                  | Yes         | Yes        | Unit + live stdio     | All 10 contract tools verified              | Complete    |
+| Dashboard            | Yes         | Yes        | 8 tests + browser QA  | Analytics, run, settings screens verified   | Complete    |
 | E2E                  | Partial     | Yes        | G1 smoke passes       | `npm run test:g1`                           | In progress |
 
 ## Verification log
@@ -172,6 +174,8 @@ Rules in force:
 | 2026-12-08 | Real engine fixture smoke                            | 8 pages, 6 issues, 2 screenshots per page                                                                                           |
 | 2026-12-08 | G1 real-stack acceptance (`npm run test:g1`)         | Pass — 6/6 pages, 6 issues, 21,331-byte screenshot, 32 ordered socket events                                                        |
 | 2026-12-08 | Browser UI acceptance                                | Preflight/create/run flows pass; live activity feed received 30 socket events; screenshot and finding modals render; no backend 4xx |
+| 2026-12-25 | `npm run verify`                                     | Pass — lint, format, typecheck, 67 tests (contracts 10, engine 44, backend 5, frontend 8), builds, boundary + no-LLM checks         |
+| 2026-12-25 | `npm run test:integration -w @wta/backend`           | Pass — 9 tests on `wta_test` (reports, analytics, MCP, cancellation, recovery, rate limit)                                          |
 
 **G0 status: passed.** Phase 1 can start.
 

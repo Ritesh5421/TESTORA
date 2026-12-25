@@ -21,7 +21,7 @@ export function fingerprint(ruleId: RuleId, pageUrl: string, discriminator: stri
     .slice(0, 32);
 }
 
-interface BuildIssueOptions {
+export interface BuildIssueOptions {
   selector?: string | null;
   viewport?: string | null;
   discriminator?: string;

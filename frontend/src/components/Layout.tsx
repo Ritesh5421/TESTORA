@@ -1,14 +1,26 @@
 import { Suspense } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Activity, FolderKanban, LayoutDashboard, Plus, ShieldCheck, WifiOff } from 'lucide-react';
-import { NavLink, Outlet, Link } from 'react-router-dom';
+import {
+  Activity,
+  BarChart3,
+  FolderKanban,
+  LayoutDashboard,
+  Plus,
+  Settings,
+  ShieldCheck,
+  WifiOff,
+} from 'lucide-react';
+import { NavLink, Outlet, Link, useLocation } from 'react-router-dom';
 import { api } from '../lib/api.js';
 import { cn } from '../lib/cn.js';
+import { RouteErrorBoundary } from './error-boundary.js';
 import { Badge } from './ui.js';
 
 const navigation = [
   { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true },
   { to: '/projects', label: 'Projects', icon: FolderKanban, end: false },
+  { to: '/analytics', label: 'Analytics', icon: BarChart3, end: false },
+  { to: '/settings', label: 'Settings', icon: Settings, end: false },
 ];
 
 function HealthIndicator() {
@@ -54,6 +66,7 @@ function HealthIndicator() {
 }
 
 export default function Layout() {
+  const location = useLocation();
   return (
     <div className="min-h-screen lg:grid lg:grid-cols-[248px_1fr]">
       <aside className="border-b border-line bg-surface/60 lg:sticky lg:top-0 lg:h-screen lg:border-b-0 lg:border-r">
@@ -122,17 +135,19 @@ export default function Layout() {
           <Badge tone="neutral">no login</Badge>
         </header>
         <main className="mx-auto w-full max-w-[1240px] px-4 py-6 sm:px-6 lg:px-8 lg:py-10">
-          <Suspense
-            fallback={
-              <div className="space-y-4" aria-busy="true" aria-label="Loading page">
-                <div className="h-3 w-44 animate-pulse rounded bg-white/[0.06]" />
-                <div className="h-24 animate-pulse rounded-xl border border-line bg-white/[0.03]" />
-                <div className="h-64 animate-pulse rounded-xl border border-line bg-white/[0.03]" />
-              </div>
-            }
-          >
-            <Outlet />
-          </Suspense>
+          <RouteErrorBoundary key={location.pathname}>
+            <Suspense
+              fallback={
+                <div className="space-y-4" aria-busy="true" aria-label="Loading page">
+                  <div className="h-3 w-44 animate-pulse rounded bg-white/[0.06]" />
+                  <div className="h-24 animate-pulse rounded-xl border border-line bg-white/[0.03]" />
+                  <div className="h-64 animate-pulse rounded-xl border border-line bg-white/[0.03]" />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </RouteErrorBoundary>
         </main>
         <footer className="mx-auto flex max-w-[1240px] flex-wrap items-center justify-between gap-2 px-4 pb-6 text-[10px] text-faint sm:px-6 lg:px-8">
           <span>Public pages only · robots.txt honored · no form submissions</span>

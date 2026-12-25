@@ -44,6 +44,7 @@ export function IssueDetailModal({
       void queryClient.invalidateQueries({ queryKey: ['run', updated.runId] });
       void queryClient.invalidateQueries({ queryKey: ['run', updated.runId, 'issues'] });
       void queryClient.invalidateQueries({ queryKey: ['dashboard'] });
+      void queryClient.invalidateQueries({ queryKey: ['analytics'] });
     },
     onError: (error) => toast.error(getErrorMessage(error)),
   });
@@ -119,11 +120,61 @@ export function IssueDetailModal({
             </figure>
           ) : null}
 
+          {issue.data.evidence.axe ? (
+            <div className="rounded-lg border border-info/20 bg-info/[0.04] p-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="font-mono text-[9px] uppercase tracking-widest text-info">
+                  Accessibility evidence
+                </p>
+                <Badge tone="info">{issue.data.evidence.axe.ruleId}</Badge>
+                {issue.data.evidence.axe.impact ? (
+                  <Badge tone="neutral">{issue.data.evidence.axe.impact} impact</Badge>
+                ) : null}
+              </div>
+              <p className="mt-2 text-xs leading-5 text-muted">{issue.data.evidence.axe.help}</p>
+              {/^https?:\/\//i.test(issue.data.evidence.axe.helpUrl) ? (
+                <a
+                  href={issue.data.evidence.axe.helpUrl}
+                  target="_blank"
+                  rel="noreferrer noopener"
+                  className="mt-2 inline-flex items-center gap-1 text-[11px] text-info hover:underline"
+                >
+                  Rule documentation <ExternalLink className="size-3" />
+                </a>
+              ) : null}
+              {issue.data.evidence.axe.nodes.length > 0 ? (
+                <ul className="mt-2 space-y-1">
+                  {issue.data.evidence.axe.nodes.map((node) => (
+                    <li
+                      key={node}
+                      className="truncate rounded border border-line bg-canvas px-2 py-1 font-mono text-[10px] text-muted"
+                    >
+                      {node}
+                    </li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : null}
+
           {issue.data.selector ? (
             <div>
-              <p className="mb-1.5 font-mono text-[9px] uppercase tracking-widest text-faint">
-                Selector
-              </p>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <p className="font-mono text-[9px] uppercase tracking-widest text-faint">
+                  Selector
+                </p>
+                <div className="flex flex-wrap gap-1.5">
+                  {issue.data.evidence.viewport ? (
+                    <Badge tone="neutral">{issue.data.evidence.viewport}</Badge>
+                  ) : null}
+                  {issue.data.evidence.boundingBox ? (
+                    <Badge tone="neutral">
+                      {Math.round(issue.data.evidence.boundingBox.width)}×
+                      {Math.round(issue.data.evidence.boundingBox.height)} px
+                    </Badge>
+                  ) : null}
+                </div>
+              </div>
               <pre className="overflow-x-auto rounded-lg border border-line bg-canvas px-3 py-2 font-mono text-[11px] text-ink">
                 {issue.data.selector}
               </pre>
@@ -159,6 +210,39 @@ export function IssueDetailModal({
               >
                 {issue.data.evidence.request.status ?? 'no response'}
               </Badge>
+            </div>
+          ) : null}
+
+          {issue.data.evidence.relatedUrls && issue.data.evidence.relatedUrls.length > 0 ? (
+            <div>
+              <p className="mb-1.5 font-mono text-[9px] uppercase tracking-widest text-faint">
+                Related URLs ({issue.data.evidence.relatedUrls.length})
+              </p>
+              <div className="divide-y divide-line rounded-lg border border-line bg-canvas/30">
+                {issue.data.evidence.relatedUrls.map((url) => (
+                  <p key={url} className="truncate px-3 py-1.5 font-mono text-[10px] text-muted">
+                    {url}
+                  </p>
+                ))}
+              </div>
+            </div>
+          ) : null}
+
+          {issue.data.evidence.metadata && Object.keys(issue.data.evidence.metadata).length > 0 ? (
+            <div>
+              <p className="mb-1.5 font-mono text-[9px] uppercase tracking-widest text-faint">
+                Evidence metadata
+              </p>
+              <dl className="grid gap-x-6 gap-y-1 rounded-lg border border-line bg-canvas/30 p-3 text-[11px] sm:grid-cols-2">
+                {Object.entries(issue.data.evidence.metadata).map(([key, value]) => (
+                  <div key={key} className="flex min-w-0 items-baseline justify-between gap-3">
+                    <dt className="truncate font-mono text-faint">{key}</dt>
+                    <dd className="truncate text-right font-mono text-muted">
+                      {value === null ? '—' : String(value)}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
             </div>
           ) : null}
 

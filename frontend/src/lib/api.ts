@@ -1,4 +1,5 @@
 import {
+  analyticsSchema,
   apiErrorSchema,
   dashboardStatsSchema,
   healthResponseSchema,
@@ -15,6 +16,7 @@ import {
   testRunDetailSchema,
 } from '@wta/contracts';
 import type {
+  AnalyticsRange,
   ApiErrorCode,
   CreateProjectRequest,
   IssueCategory,
@@ -22,6 +24,7 @@ import type {
   PageClassification,
   PageStatus,
   PreflightResult,
+  ReportFormat,
   RunStatus,
   Severity,
   UpdateIssueRequest,
@@ -247,6 +250,10 @@ export function artifactUrl(artifactId: string): string {
   return `${API_BASE_URL}/artifacts/${segment(artifactId)}`;
 }
 
+export function reportExportUrl(runId: string, format: ReportFormat): string {
+  return `${API_BASE_URL}/runs/${segment(runId)}/report/export?format=${format}`;
+}
+
 export const api = {
   getHealth(signal?: AbortSignal) {
     return request('/health', { schema: healthResponseSchema, signal });
@@ -254,6 +261,14 @@ export const api = {
 
   getDashboard(signal?: AbortSignal) {
     return request('/dashboard', { schema: dashboardStatsSchema, signal });
+  },
+
+  getAnalytics(range: AnalyticsRange = '30d', signal?: AbortSignal) {
+    return request('/analytics', {
+      schema: analyticsSchema,
+      signal,
+      query: { range },
+    });
   },
 
   listProjects(params: ProjectListParams = {}, signal?: AbortSignal) {

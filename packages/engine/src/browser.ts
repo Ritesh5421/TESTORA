@@ -64,9 +64,19 @@ export async function createBrowserSession(
   });
 
   context.on('page', (page) => {
-    if (!creatingPage && activePage && page !== activePage) {
-      void page.close().catch(() => undefined);
-    }
+    // Close popups opened by scanned pages, but leave auxiliary pages created
+    // by tooling (for example axe-core's aggregation page) alone. Auxiliary
+    // pages have no opener and are cleaned up by their owner.
+    void (async () => {
+      try {
+        const opener = await page.opener();
+        if (!creatingPage && activePage && page !== activePage && opener !== null) {
+          await page.close().catch(() => undefined);
+        }
+      } catch {
+        // Page or context already gone; nothing to clean up.
+      }
+    })();
   });
 
   context.on('download', (download) => {

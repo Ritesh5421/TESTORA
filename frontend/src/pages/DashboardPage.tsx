@@ -14,6 +14,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import { api, getErrorMessage } from '../lib/api.js';
 import { cn } from '../lib/cn.js';
 import { formatNumber, formatRelative } from '../lib/format.js';
+import { IssueTrendBars } from '../components/issue-trend.js';
 import { SeverityBars } from '../components/run-table.js';
 import {
   Badge,
@@ -28,8 +29,6 @@ import {
   RunStatusBadge,
   ScoreRing,
 } from '../components/ui.js';
-import type { IssueTrendPoint } from '@wta/contracts';
-
 function StatCard({
   label,
   value,
@@ -63,51 +62,6 @@ function StatCard({
       <p className="mt-3 text-2xl font-semibold tabular-nums tracking-tight text-ink">{value}</p>
       {hint ? <p className="mt-1 text-[11px] text-faint">{hint}</p> : null}
     </Card>
-  );
-}
-
-function TrendBars({ points }: { points: IssueTrendPoint[] }) {
-  const totals = points.map(
-    (point) => point.CRITICAL + point.HIGH + point.MEDIUM + point.LOW + point.INFO,
-  );
-  const maximum = Math.max(1, ...totals);
-  const segments = [
-    { key: 'CRITICAL', className: 'bg-danger' },
-    { key: 'HIGH', className: 'bg-[#fb7185]' },
-    { key: 'MEDIUM', className: 'bg-warning' },
-    { key: 'LOW', className: 'bg-info' },
-    { key: 'INFO', className: 'bg-faint' },
-  ] as const;
-
-  return (
-    <div className="flex h-36 items-end gap-2 px-1">
-      {points.map((point, index) => {
-        const total = totals[index] ?? 0;
-        return (
-          <div key={point.date} className="flex min-w-0 flex-1 flex-col items-center gap-2">
-            <div
-              className="flex h-28 w-full max-w-9 flex-col-reverse justify-start overflow-hidden rounded-t-md bg-white/[0.03]"
-              title={`${point.date}: ${total} issues`}
-            >
-              {segments.map((segment) => {
-                const value = point[segment.key];
-                if (value === 0) return null;
-                return (
-                  <div
-                    key={segment.key}
-                    className={cn('w-full', segment.className)}
-                    style={{ height: `${(value / maximum) * 100}%` }}
-                  />
-                );
-              })}
-            </div>
-            <span className="font-mono text-[9px] text-faint">
-              {point.date.slice(5).replace('-', '/')}
-            </span>
-          </div>
-        );
-      })}
-    </div>
   );
 }
 
@@ -254,7 +208,7 @@ export default function DashboardPage() {
                 description="Findings discovered over the past seven days."
               />
               <div className="p-5">
-                <TrendBars points={data.issueTrend} />
+                <IssueTrendBars points={data.issueTrend} />
               </div>
             </Card>
           </div>

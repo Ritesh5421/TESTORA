@@ -14,17 +14,49 @@ let server: Server;
 let baseUrl: string;
 
 const pages = {
-  '/': `<!doctype html><html lang="en"><head><title>Home</title></head><body>
+  '/': `<!doctype html><html lang="en"><head><title>Home</title>
+    <style>
+      .tiny { width: 10px; height: 10px; }
+      .zero { width: 0; height: 0; padding: 0; border: 0; overflow: hidden; }
+      .wide { width: 2000px; height: 20px; }
+      .offscreen { position: absolute; left: -2000px; }
+      .overlap-wrap { position: relative; width: 180px; height: 40px; }
+      .overlap-a, .overlap-b { position: absolute; left: 0; top: 0; width: 100px; height: 32px; }
+      .overlap-b { left: 20px; }
+    </style>
+  </head><body>
     <h1>Home</h1>
+    <h1>Second heading</h1>
+    <p>Lorem ipsum dolor sit amet. Under construction.</p>
     <a href="/a">Healthy</a>
+    <a href="/dup">Duplicate title</a>
+    <a href="/a#missing-anchor">Missing anchor</a>
+    <a href="#missing-local">Missing local anchor</a>
     <a href="/broken">Broken</a>
     <a href="/private">Private</a>
     <a href="/loop-a">Loop</a>
     <a href="/redirect">Redirect</a>
+    <a href="#">Placeholder</a>
     <img src="/missing.png" alt="">
+    <input id="unlabeled" type="text">
+    <input type="password" name="password">
+    <div id="duplicate">One</div><div id="duplicate">Two</div>
+    <form action="http://example.test/collect" method="post">
+      <input type="text" name="name" required>
+      <select><option>No name</option></select>
+      <button type="button">Not a submit</button>
+    </form>
+    <div class="wide">Wide content</div>
+    <button class="tiny">x</button>
+    <button class="zero">z</button>
+    <button class="offscreen">Offscreen</button>
+    <div class="overlap-wrap"><button class="overlap-a">Overlapping A</button><button class="overlap-b">Overlapping B</button></div>
+    <button></button>
+    <script src="/missing.js"></script>
     <script>console.error('fixture console error'); setTimeout(function(){ throw new Error('fixture exception'); }, 10);</script>
   </body></html>`,
   '/a': `<!doctype html><html lang="en"><head><title>Healthy A</title></head><body><h1>A</h1><p>Healthy page content.</p></body></html>`,
+  '/dup': `<!doctype html><html lang="en"><head><title>Home</title></head><body><h1>Duplicate title</h1><p>Duplicate title page content.</p></body></html>`,
 };
 
 function html(title: string, body: string): string {
@@ -212,7 +244,7 @@ describe('runScan', () => {
     expect(ruleIds).toContain('CONSOLE_ERROR');
     expect(ruleIds).toContain('PAGE_EXCEPTION');
     expect(ruleIds).toContain('LINK_REDIRECT_LOOP');
-    expect(ruleIds).toContain('NAV_BLOCKED');
+    expect(ruleIds).toContain('CRAWL_ROBOTS_BLOCKED');
 
     expect(recorded.artifacts.length).toBeGreaterThanOrEqual(3);
     expect(recorded.artifacts.every((artifact) => artifact.bytes > 500)).toBe(true);
@@ -225,6 +257,65 @@ describe('runScan', () => {
       .at(-1)?.index;
     expect(lastArtifactIndex).toBeDefined();
     expect(lastArtifactIndex!).toBeLessThan(firstPageIndex);
+  }, 90_000);
+
+  it('runs the Phase 2 accessibility, form, layout, SEO, security and content checks', async () => {
+    const { summary, recorded } = await scan({
+      maxPages: 5,
+      maxDepth: 1,
+      captureScreenshots: false,
+      viewports: [
+        { name: 'desktop', width: 1_000, height: 700 },
+        { name: 'mobile', width: 390, height: 844 },
+      ],
+      checks: {
+        navigation: true,
+        links: true,
+        images: true,
+        console: true,
+        accessibility: true,
+        forms: true,
+        layout: true,
+        seo: true,
+        security: true,
+        performance: true,
+        content: true,
+      },
+    });
+
+    expect(summary.status).toBe('COMPLETED');
+    const ruleIds = new Set(recorded.issues.map((issue) => issue.ruleId));
+    for (const ruleId of [
+      'A11Y_VIOLATION',
+      'FORM_CONTROL_NO_NAME',
+      'FORM_NO_SUBMIT',
+      'FORM_INSECURE_ACTION',
+      'FORM_DUPLICATE_ID',
+      'FORM_REQUIRED_NO_INDICATOR',
+      'PASSWORD_FIELD_INSECURE',
+      'LAYOUT_HORIZONTAL_OVERFLOW',
+      'LAYOUT_OFFSCREEN_CONTROL',
+      'LAYOUT_OVERLAP',
+      'LAYOUT_ZERO_SIZE_CONTROL',
+      'LAYOUT_SMALL_TAP_TARGET',
+      'SEO_TITLE_LENGTH',
+      'SEO_META_DESCRIPTION',
+      'SEO_H1_STRUCTURE',
+      'SEO_VIEWPORT_MISSING',
+      'SEO_DUPLICATE_TITLE',
+      'SEC_HTTP_PAGE',
+      'SEC_MISSING_HEADERS',
+      'CONTENT_PLACEHOLDER',
+      'CONTENT_EMPTY_PAGE',
+      'CONTENT_PLACEHOLDER_LINK',
+      'LINK_BROKEN_ANCHOR',
+      'RESOURCE_FAILED',
+    ]) {
+      expect(ruleIds, `missing ${ruleId}`).toContain(ruleId);
+    }
+    expect(recorded.issues.some((issue) => issue.ruleId === 'A11Y_VIOLATION')).toBe(true);
+    const home = recorded.pages.find((page) => page.url === baseUrl);
+    expect(home?.checkSummary.some((check) => check.status === 'ERROR')).toBe(false);
   }, 90_000);
 
   it('enforces maxPages', async () => {
