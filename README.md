@@ -44,12 +44,21 @@ The engine is a pure library. It has no database, HTTP server or Socket.IO acces
 
 ## Quick start
 
+For most development, run the supervised launcher from the repository root:
+
 ```bash
 npm install
 cp .env.example .env          # PowerShell: Copy-Item .env.example .env
 docker compose up -d db
 npm run db:migrate
-npm run dev                   # API on :4000, dashboard on :5173
+npm run dev                   # ensures Postgres, starts API (:4000) + dashboard (:5173), auto-restarts the API
+```
+
+`npm run dev` checks ports first: it reuses an already-healthy Testora stack, refuses to start if another app occupies `5173`, and restarts the backend automatically if it crashes. Helper commands:
+
+```bash
+npm run dev:status            # health, PostgreSQL and port-owner diagnostics
+npm run dev:stop              # stop only Testora dev processes
 ```
 
 Fixtures and tests:

@@ -15,7 +15,9 @@
   },
   "scripts": {
     "predev": "npm run build -w @wta/contracts && npm run build -w @wta/engine",
-    "dev": "concurrently -n api,web -c green,cyan \"npm run dev -w @wta/backend\" \"npm run dev -w @wta/frontend\"",
+    "dev": "node scripts/dev.mjs",
+    "dev:status": "node scripts/dev-status.mjs",
+    "dev:stop": "node scripts/dev-stop.mjs",
     "build": "npm run build -w @wta/contracts && npm run build -w @wta/engine && npm run build -w @wta/backend && npm run build -w @wta/frontend",
     "typecheck": "npm run typecheck -w @wta/contracts && npm run typecheck -w @wta/engine && npm run typecheck -w @wta/backend && npm run typecheck -w @wta/frontend",
     "test": "npm run test -w @wta/contracts && npm run test -w @wta/engine && npm run test -w @wta/backend && npm run test -w @wta/frontend",

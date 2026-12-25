@@ -27,7 +27,7 @@ function HealthIndicator() {
   const health = useQuery({
     queryKey: ['health'],
     queryFn: ({ signal }) => api.getHealth(signal),
-    refetchInterval: 30_000,
+    refetchInterval: 10_000,
     retry: 1,
   });
 
@@ -42,9 +42,12 @@ function HealthIndicator() {
 
   if (health.isError || !health.data || health.data.database !== 'up') {
     return (
-      <div className="flex items-center gap-2 text-[11px] text-danger">
+      <div
+        className="flex items-center gap-2 text-[11px] text-danger"
+        title="API unavailable. Start Testora from the project root with: npm run dev"
+      >
         <WifiOff className="size-3" />
-        API unavailable
+        API offline — run npm run dev
       </div>
     );
   }
